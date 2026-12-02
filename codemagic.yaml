@@ -1,0 +1,147 @@
+# Codemagic Mac builds (plan A). Plan B is .github/workflows/release.yml + mac-check.yml.
+# Start only by hand or through the Codemagic API (no triggering section).
+definitions:
+  build_env: &build_env
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    CMAKE_OSX_DEPLOYMENT_TARGET: "13.0"
+    GGML_NATIVE: "OFF"
+    GGML_AVX512: "OFF"
+    GGML_AVX512_VBMI: "OFF"
+    GGML_AVX512_VNNI: "OFF"
+    GGML_AVX512_BF16: "OFF"
+    CARGO_TERM_COLOR: always
+  scripts:
+    - &rust
+      name: Rust toolchain
+      script: |
+        if ! command -v rustup >/dev/null; then
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain stable
+        fi
+        export PATH="$HOME/.cargo/bin:$PATH"
+        rustup toolchain install stable
+        rustup default stable
+        rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+    - &deps
+      name: libomp + npm ci
+      script: |
+        brew list libomp >/dev/null 2>&1 || brew install libomp
+        npm ci
+    - &models
+      name: Download Whisper + VAD models
+      script: |
+        set -euo pipefail
+        mkdir -p src-tauri/models
+        curl -fL -o src-tauri/models/ggml-base.en.bin \
+          https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+        curl -fL -o src-tauri/models/ggml-silero-v5.1.2.bin \
+          https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v5.1.2.bin
+        echo "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf  src-tauri/models/ggml-silero-v5.1.2.bin" | shasum -a 256 -c -
+
+workflows:
+  mac-release:
+    name: Murmr macOS release (arm64 + x64, signed + notarized)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - apple
+        - github
+        - murmr
+      node: 20
+      xcode: latest
+      vars:
+        <<: *build_env
+    scripts:
+      - *rust
+      - *deps
+      - *models
+      - name: Signing keychain
+        script: |
+          set -euo pipefail
+          keychain initialize
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CM_BUILD_DIR/cert.p12"
+          keychain add-certificates --certificate "$CM_BUILD_DIR/cert.p12" --certificate-password "$APPLE_CERTIFICATE_PASSWORD"
+          rm -f "$CM_BUILD_DIR/cert.p12"
+          HASH="$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')"
+          [ -n "$HASH" ] || { echo "No Developer ID Application identity"; exit 1; }
+          echo "MURMR_SIGN_HASH=$HASH" >> "$CM_ENV"
+      - name: Build Tauri app (both arches)
+        script: |
+          set -euo pipefail
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$CM_BUILD_DIR/AuthKey.p8"
+          export APPLE_API_KEY_PATH="$CM_BUILD_DIR/AuthKey.p8"
+          export APPLE_API_KEY="$APPLE_API_KEY_ID"
+          export APPLE_SIGNING_IDENTITY="$MURMR_SIGN_HASH"
+          # Sign from the Codemagic keychain; Tauri would otherwise import APPLE_CERTIFICATE itself.
+          unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_API_KEY_P8
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            npm run tauri build -- --target "$t"
+          done
+          rm -f "$CM_BUILD_DIR/AuthKey.p8"
+      - name: Collect release files
+        script: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ -n "${CM_TAG:-}" ]; then VERSION="${CM_TAG#v}"; fi
+          rm -rf dist && mkdir -p dist
+          for arch in aarch64 x86_64; do
+            B="src-tauri/target/${arch}-apple-darwin/release/bundle"
+            cp "$B"/dmg/*.dmg dist/
+            cp "$(ls "$B"/macos/*.app.tar.gz | head -1)" "dist/Murmr_${VERSION}_${arch}.app.tar.gz"
+            cp "$(ls "$B"/macos/*.app.tar.gz.sig | head -1)" "dist/Murmr_${VERSION}_${arch}.app.tar.gz.sig"
+          done
+          ls -la dist
+      - name: Upload to GitHub release (tag builds only)
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_TAG:-}" ]; then echo "Branch build: no upload."; exit 0; fi
+          command -v gh >/dev/null || brew install gh
+          REPO=composrr/Murmr
+          VERSION="${CM_TAG#v}"
+          if ! gh release view "$CM_TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release create "$CM_TAG" -R "$REPO" --title "Murmr $CM_TAG" --generate-notes
+          fi
+          # Merge the Mac entries into latest.json, keeping any Windows entry already there.
+          BASE="https://github.com/$REPO/releases/download/$CM_TAG"
+          if ! gh release download "$CM_TAG" -R "$REPO" -p latest.json -O old-latest.json 2>/dev/null; then
+            jq -n --arg v "$VERSION" --arg n "$(git log -1 --pretty=%B)" \
+              '{version:$v, notes:$n, platforms:{}}' > old-latest.json
+          fi
+          jq --arg pub "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+             --arg arm_url "$BASE/Murmr_${VERSION}_aarch64.app.tar.gz" \
+             --arg arm_sig "$(cat "dist/Murmr_${VERSION}_aarch64.app.tar.gz.sig")" \
+             --arg x64_url "$BASE/Murmr_${VERSION}_x86_64.app.tar.gz" \
+             --arg x64_sig "$(cat "dist/Murmr_${VERSION}_x86_64.app.tar.gz.sig")" \
+             '.pub_date=$pub
+              | .platforms["darwin-aarch64"]={signature:$arm_sig,url:$arm_url}
+              | .platforms["darwin-x86_64"]={signature:$x64_sig,url:$x64_url}' \
+             old-latest.json > dist/latest.json
+          cat dist/latest.json
+          gh release upload "$CM_TAG" dist/* --clobber -R "$REPO"
+    artifacts:
+      - dist/*
+
+  mac-check:
+    name: Murmr macOS compile check (aarch64, unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - murmr
+      node: 20
+      xcode: latest
+      vars:
+        <<: *build_env
+    scripts:
+      - *rust
+      - *deps
+      - *models
+      - name: Build Tauri app (compile check, unsigned)
+        script: npm run tauri build -- --target aarch64-apple-darwin
+      - name: Engine smoke test (informational)
+        script: |
+          say -o /tmp/murmr-smoke.wav --data-format=LEI16@16000 "Please schedule the quarterly review for next Thursday at two thirty." || true
+          ./src-tauri/target/aarch64-apple-darwin/release/murmr --murmr-bench src-tauri/models/ggml-base.en.bin /tmp/murmr-smoke.wav --runs 3 || true
+    artifacts:
+      - src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
