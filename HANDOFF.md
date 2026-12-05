@@ -3,7 +3,7 @@
 ## Now
 
 - Latest release: v0.1.78 (liquid glass redesign + graphics-card crash fix), Windows and both Macs.
-- On main, not released yet: text-cleanup fixes (fewer surprise lists, "I mean" no longer deletes a word, AI cleanup keeps your words). Next: release as v0.1.79 when Draper says so.
+- v0.1.79 (text-cleanup fixes: fewer surprise lists, "I mean" no longer deletes a word, AI cleanup keeps your words) released 2026-12-04.
 - NOT TESTED ON MAC: nothing Mac-specific in the unreleased fixes (text rules only).
 
 ## Log

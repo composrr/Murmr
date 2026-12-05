@@ -14,6 +14,10 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.79 — Cleaner text
+
 ### Fixed
 
 - **Fewer surprise lists.** Ordinary sentences that trail off ("…app-wide,
