@@ -75,7 +75,10 @@ pub fn process(
     }
     // Intelligently format unmarked spoken lists ("I need X, Y, and Z") that
     // the explicit numbered/bulleted passes above didn't catch.
-    if settings.auto_smart_lists {
+    // With AI cleanup on, the AI decides on unmarked lists from the full
+    // sentence (and keeps any list it's handed), so the rule would only add
+    // wrong guesses it can't undo.
+    if settings.auto_smart_lists && !settings.ai_cleanup {
         out = apply_natural_lists(&out);
     }
     // Fuzzy proper-noun correction runs after list formatting and BEFORE
@@ -113,8 +116,11 @@ fn apply_self_corrections(text: &str) -> String {
     // ("the sky is bright blue, I mean red") still work because Whisper
     // tends to insert the marker right after the wrong word.
     let pats: &[&str] = &[
-        // "X, or I mean Y" / "X, I mean Y" / "X or I mean Y"
-        r"(?i)(\b\w+\b)\s*,?\s*(?:or\s+)?(?:i\s+(?:mean|meant)|actually\s+i\s+(?:mean|meant))\s+(\w+(?:\s+\w+){0,3})",
+        // "X, or I mean Y" / "X, no, I mean Y" / "X, I meant Y" / "X, actually I mean Y".
+        // A bare "I mean" is NOT a correction: people say "That's fine, I mean
+        // we could do it later" all the time, and treating it as one deleted
+        // the word before it ("That's we could do it later").
+        r"(?i)(\b\w+\b)\s*,?\s*(?:(?:or|no)\s*,?\s+i\s+mean|(?:or\s+|no\s*,?\s+|actually\s+)?i\s+meant|actually\s+i\s+mean)\s*,?\s+(\w+(?:\s+\w+){0,3})",
         // "X, scratch that, Y" / "X scratch that Y"
         r"(?i)(\b\w+\b)\s*,?\s*scratch\s+that\s*,?\s+(\w+(?:\s+\w+){0,4})",
         // "X, no wait, Y"
@@ -633,8 +639,18 @@ const UNORDERED_CUES: &[&str] = &[
     "including", "include", "the following", "namely", "such as",
     "send me", "send", "give me", "show me", "bring", "email me", "attach",
     "provide", "cover", "discuss",
-    "are", "is", "am", "were", "was",
 ];
+// Not cues: "is", "are", "was", "get"... they turned ordinary sentences
+// ("make sure this information is app-wide, login-wide and such") into lists.
+
+/// A series ending in one of these is a trailing-off sentence, not a list.
+const VAGUE_ITEMS: &[&str] = &[
+    "etc", "etcetera", "such", "and such", "so on", "and so on", "so forth",
+    "and so forth", "stuff", "stuff like that", "things like that", "whatever",
+    "all that", "all of that", "everything",
+];
+/// The sentence leading into a list has to be short ("I need to buy").
+const MAX_LEAD_IN_WORDS: usize = 12;
 
 fn apply_natural_lists(text: &str) -> String {
     // Already turned into a list upstream (explicit markers) — leave it.
@@ -676,6 +692,21 @@ fn apply_natural_lists(text: &str) -> String {
 
     let items = split_series(series);
     if items.len() < 3 {
+        return text.to_string();
+    }
+
+    // Only the sentence the list sits in counts as its lead-in.
+    let sentence_start = prefix
+        .rfind(|c: char| matches!(c, '.' | '!' | '?' | '\n'))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    if prefix[sentence_start..].split_whitespace().count() > MAX_LEAD_IN_WORDS {
+        return text.to_string();
+    }
+    if items.iter().any(|it| {
+        let low = it.to_lowercase();
+        VAGUE_ITEMS.contains(&low.trim_end_matches('.').trim())
+    }) {
         return text.to_string();
     }
 
@@ -959,4 +990,64 @@ pub fn build_initial_prompt(dictionary: &[DictionaryEntry]) -> Option<String> {
         }
     }
     Some(joined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_i_mean_keeps_every_word() {
+        let s = "That's fine, I mean we could do it later";
+        assert_eq!(apply_self_corrections(s), s);
+        let s = "It was good, I mean really good";
+        assert_eq!(apply_self_corrections(s), s);
+    }
+
+    #[test]
+    fn real_corrections_still_work() {
+        assert_eq!(
+            apply_self_corrections("Move it to Tuesday, or I mean Wednesday"),
+            "Move it to Wednesday"
+        );
+        assert_eq!(
+            apply_self_corrections("Move it to Tuesday, no, I mean Wednesday"),
+            "Move it to Wednesday"
+        );
+        assert_eq!(
+            apply_self_corrections("the sky is blue, I meant red"),
+            "the sky is red"
+        );
+        assert_eq!(
+            apply_self_corrections("call Sam, scratch that, Alex"),
+            "call Alex"
+        );
+    }
+
+    #[test]
+    fn trailing_off_sentences_are_not_lists() {
+        // Real dictations that came out as bullet lists.
+        let s = "Just make sure all of this information is app-wide, login-wide, even on other computers, and such.";
+        assert_eq!(apply_natural_lists(s), s);
+        let s = "I want to see on my phone a quick list of what my next seeds to plant are and when they should get planted, what I should plant today, etc.";
+        assert_eq!(apply_natural_lists(s), s);
+    }
+
+    #[test]
+    fn long_lead_in_is_not_a_list() {
+        let s = "So when we get back from the trip next week I think we really need to buy milk, eggs, and bread.";
+        assert_eq!(apply_natural_lists(s), s);
+    }
+
+    #[test]
+    fn clear_spoken_lists_still_format() {
+        assert_eq!(
+            apply_natural_lists("I need to buy milk, eggs, bread, and cheese."),
+            "I need to buy:\n- Milk\n- Eggs\n- Bread\n- Cheese"
+        );
+        assert_eq!(
+            apply_natural_lists("We met yesterday. Please bring snacks, drinks, and chairs."),
+            "We met yesterday. Please bring:\n- Snacks\n- Drinks\n- Chairs"
+        );
+    }
 }

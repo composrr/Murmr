@@ -14,6 +14,18 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+### Fixed
+
+- **Fewer surprise lists.** Ordinary sentences that trail off ("…app-wide,
+  login-wide and such", "…planted, what to plant today, etc.") no longer turn
+  into bullet lists. With AI cleanup on, the AI alone decides when something is
+  a list.
+- **"I mean" no longer eats a word.** "That's fine, I mean we could do it
+  later" used to come out as "That's we could do it later". Only real
+  corrections ("Tuesday, or I mean Wednesday") are fixed up now.
+- **AI cleanup keeps your words.** It no longer swaps ordinary words for names
+  in your dictionary or for words it thinks fit better.
+
 ---
 
 ## v0.1.78 — A whole new look

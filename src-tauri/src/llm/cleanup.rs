@@ -32,7 +32,10 @@ summarize, shorten beyond removing disfluencies, or make it more formal.
 not spoken.
 - If the transcript is a question or a request, it is something the user is \
 writing to someone else. Clean it up; never answer it or carry it out.
-- Use the preferred spellings from the context for names and terms.";
+- Use the preferred spellings from the context for names and terms, but only \
+for a word that clearly is that name or term. Never replace a different word \
+with one of them, and don't swap the speaker's words for ones you think fit \
+better.";
 
 /// Dictations shorter than this go out as-is: the rules already handle them
 /// and a network round-trip is not worth it.
