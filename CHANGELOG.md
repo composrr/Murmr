@@ -14,6 +14,10 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.80 — Quieter music on Mac
+
 ### Fixed
 - **Mac: music now gets quieter while you dictate.** "Duck system audio" only worked on Windows before. On a Mac it now lowers your speakers or audio interface while you talk and puts the volume back when you stop.
 
