@@ -9,7 +9,18 @@
 
 ## Log
 
+- 2026-12-11: Send feedback (branch `claude/feedback-d4cfe5`, not merged). App button + tray item → Supabase Edge Function `murmr-feedback` (draper-home, table `murmr.feedback`) → GitHub issue labeled `feedback` → Claude workflow `feedback-agent.yml` (Linux) triages and may open a draft PR. Needs Jon to run `node scripts/feedback-secrets.mjs` once. Final UI waits on design approval: https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t. Details: section "Feedback pipeline" below.
 - 2026-12-11: v0.1.80. "Duck system audio" was a no-op on Mac; added `src-tauri/src/audio_duck/macos_impl.rs` (CoreAudio device volume, restores unless moved by hand). Fixed self-hosted Mac CI: Homebrew rustup proxies weren't on PATH (`mac-check.yml`, `release.yml`).
 - 2026-12-04: Checkup. Found bad auto-lists (rule cues "is/are/get", trailing "etc."/"and such") and the "I mean" rule deleting the word before it. Fixed in `src-tauri/src/transcribe/postprocess.rs` with tests; tightened AI cleanup's name-spelling rule in `src-tauri/src/llm/cleanup.rs`.
 - 2026-11-25: v0.1.78 Mac builds fixed: self-hosted Mac signs from a throwaway keychain (`release.yml`).
 - 2026-11-24: v0.1.78 released (redesign merged), v0.1.77 crash fix.
+
+## Feedback pipeline
+
+- App: `src-tauri/src/feedback/` (`core.rs` = logic, tested by `cargo test --manifest-path tools/feedback-core-test/Cargo.toml`; `mod.rs` = Tauri commands `send_feedback`, `feedback_diagnostics_preview`, offline queue `feedback-queue.json` retried 30 s after launch then every 15 min). UI: `src/windows/main/FeedbackDialog.tsx` (placeholder until the design is approved), sidebar button, tray item "Send feedback…".
+- Server: `supabase/functions/murmr-feedback/index.ts` (tests: `node --test supabase/functions/murmr-feedback/index.test.mjs`), deployed to draper-home with verify_jwt off. Migration: `supabase/migrations/20261211000000_murmr_feedback.sql` (schema `murmr`, also added to exposed schemas). Limits: 5/hour and 20/day per install, 20/hour per IP, 5000-char message, 64 KB body, honeypot field `website`.
+- Issues go to `composrr/Murmr`, which is PUBLIC: the form says so; the email never goes in the issue (only in the table). Reports saved before the GitHub token existed get their issue on the next report.
+- Agent: `.github/workflows/feedback-agent.yml` runs only on the `feedback` label (or by hand with an issue number). It can comment and label; a fixed step (not the agent) pushes `feedback/issue-<n>` and opens a draft PR. Never merges or releases. Only runs once the workflow is on `main`.
+- Secrets: `FEEDBACK_GITHUB_TOKEN` (Supabase function secret), `CLAUDE_CODE_OAUTH_TOKEN` (GitHub repo secret). Master copy: Bitwarden secure note "Murmr feedback secrets". Set both with `node scripts/feedback-secrets.mjs`.
+- To let the workflow open PRs itself (otherwise it comments a "open PR" link): `gh api -X PUT repos/composrr/Murmr/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`.
+- NOT TESTED: the Tauri glue (`feedback/mod.rs`, tray item, lib.rs wiring) was not compiled on this PC (no Vulkan SDK); the logic was. NOT TESTED ON MAC: OS version string (`sw_vers`), tray item, the whole form.

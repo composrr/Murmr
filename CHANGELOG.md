@@ -14,6 +14,14 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+### New
+
+- **Send feedback.** A "Send feedback" button at the bottom of the sidebar (and
+  in the tray menu) lets you report a bug or share an idea in a few words.
+  You can add an email for a reply and choose whether to include system info
+  (app version, system, graphics card, and the speed log, never anything you
+  dictated). If you're offline, Murmr keeps it and sends it later.
+
 ---
 
 ## v0.1.80 — Quieter music on Mac

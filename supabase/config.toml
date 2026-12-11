@@ -1,0 +1,4 @@
+# Only the feedback function's settings live here. Project: draper-home
+# (cxwqhefyuymkiaflewgz), deployed through the Supabase Management API.
+[functions.murmr-feedback]
+verify_jwt = false

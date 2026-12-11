@@ -208,6 +208,14 @@ export function installMockIpc() {
           return { message: 'pong', version: '0.1.77' };
         case 'user_info':
           return { display_name: 'Jon', raw_name: 'jon' };
+        case 'send_feedback':
+          return { status: 'sent', issue: null };
+        case 'feedback_diagnostics_preview':
+          return {
+            app_version: '0.1.79',
+            os: 'Windows 10.0.26100 (x86_64)',
+            diagnostics: { model: 'ggml-large-v3-turbo.bin', backend: 'Vulkan', gpu: 'NVIDIA GeForce RTX 3080 Ti', perf_log_tail: '12:00:01  [engine] ready' },
+          };
         case 'recent_transcriptions':
           return transcriptions;
         case 'search_transcriptions': {

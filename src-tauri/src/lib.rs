@@ -2,6 +2,7 @@ mod audio;
 mod audio_duck;
 mod controller;
 mod db;
+mod feedback; // "Send feedback" button (feedback session)
 mod focus;
 mod hotkey;
 mod injector;
@@ -807,10 +808,11 @@ fn show_main_window(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Murmr", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "Pause dictation", true, None::<&str>)?;
+    let feedback = MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Murmr", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&open, &pause, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &pause, &feedback, &separator, &quit])?;
 
     TrayIconBuilder::with_id("murmr-tray")
         .tooltip("Murmr")
@@ -827,6 +829,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id.as_ref() {
         "open" => show_main_window(app),
+        "feedback" => {
+            show_main_window(app);
+            // The main window listens for this and opens the feedback form.
+            let _ = app.emit_to("main", "murmr:open-feedback", ());
+        }
         "pause" => {
             // Phase 9 wires actual pause/resume into the recording loop.
         }
@@ -1284,6 +1291,8 @@ pub fn run() {
         practice_mode: Arc::clone(&practice_mode),
     };
     perf_log::append("[startup] state ready, starting Tauri builder");
+    // Sends feedback that was saved while offline (waits 30 s, then every 15 min).
+    feedback::start_background_flush();
 
     let builder = tauri::Builder::default()
         // Single-instance guard MUST be the first plugin registered so it
@@ -1487,6 +1496,9 @@ pub fn run() {
             delete_model,
             retry_gpu_detection,
             // ---- end engine ----
+            // ---- Send feedback ----
+            feedback::send_feedback,
+            feedback::feedback_diagnostics_preview,
             // ---- AI cleanup (llm module) ----
             llm::commands::llm_key_status,
             llm::commands::llm_save_key,
