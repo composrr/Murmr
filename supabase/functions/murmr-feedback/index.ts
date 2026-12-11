@@ -2,12 +2,13 @@
 //
 // 1. Checks the report (size cap, honeypot, rate limits per install and per IP).
 // 2. Stores it in murmr.feedback (draper-home project).
-// 3. Opens a GitHub issue in composrr/Murmr labeled `feedback` + `bug`/`idea`,
-//    which starts the Claude triage workflow (.github/workflows/feedback-agent.yml).
+// 3. Opens an issue in the PRIVATE repo composrr/murmr-feedback labeled
+//    `feedback` + `bug`/`idea`, which starts the Claude triage workflow there
+//    (.github/workflows/feedback-agent.yml). Fixes go to composrr/Murmr as draft PRs.
 //
 // The app holds no secret: this function is deployed with verify_jwt = false.
 // Secrets live in the project's Edge Function secrets:
-//   FEEDBACK_GITHUB_TOKEN  fine-grained token, Issues read/write on composrr/Murmr only.
+//   FEEDBACK_GITHUB_TOKEN  fine-grained token, Issues read/write on composrr/murmr-feedback only.
 //   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY  provided by Supabase.
 // If FEEDBACK_GITHUB_TOKEN is missing the report is still stored, and the issue
 // is opened by a later call once the token exists (see retryPending).
@@ -25,7 +26,7 @@ export const LIMITS = {
   perIpPerHour: 20,
 };
 
-const REPO = "composrr/Murmr";
+export const REPO = "composrr/murmr-feedback";
 const KINDS = ["bug", "idea", "other"] as const;
 type Kind = (typeof KINDS)[number];
 
@@ -131,7 +132,8 @@ export function issueBody(r: Report, id: string): string {
   for (const [k, v] of Object.entries(rest)) {
     s += line(k.replace(/_/g, " "), typeof v === "object" ? JSON.stringify(v) : v);
   }
-  s += line("Reply email", r.email ? "yes (stored in murmr.feedback, not shown here)" : "none");
+  // In a code span so the address copies cleanly and can't @mention anyone.
+  s += r.email ? `| Reply email | \`${r.email.replace(/[`|\\]/g, "")}\` |\n` : line("Reply email", "none");
   s += line("Install", r.install_id.slice(0, 8));
   s += line("Feedback id", id);
   if (typeof perf_log_tail === "string" && perf_log_tail.trim()) {

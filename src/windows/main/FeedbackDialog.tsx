@@ -165,7 +165,7 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
             </div>
 
             <p className="text-[11.5px] text-text-tertiary">
-              Reports become a public GitHub issue so they can be fixed. Your email is never shown there.
+              Reports go privately to the person who builds Murmr. Nothing you send is made public.
             </p>
 
             {phase.kind === 'form' && phase.error && (

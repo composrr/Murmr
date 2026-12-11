@@ -1,7 +1,7 @@
 // Run: node --test supabase/functions/murmr-feedback/index.test.mjs  (node 23.6+ strips TS types)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReport, issueTitle, issueBody, issueLabels, defang, LIMITS } from "./index.ts";
+import { checkReport, issueTitle, issueBody, issueLabels, defang, LIMITS, REPO } from "./index.ts";
 
 const good = { kind: "bug", message: "Hotkey stops after sleep", install_id: "0f6c2a1e-7b1d-4c4e-9f00-1234567890ab", app_version: "0.1.80", os: "Windows 11" };
 
@@ -40,10 +40,11 @@ test("title is short, tagged and defanged", () => {
   assert.ok(t.length <= 76 && t.endsWith("…"));
   assert.ok(!issueTitle({ kind: "other", message: "hi @jon" }).includes("@jon"));
 });
-test("body hides email, defangs mentions and fences, keeps log in details", () => {
+test("issues go to the private repo", () => assert.equal(REPO, "composrr/murmr-feedback"));
+test("body shows reply email (private repo), defangs mentions and fences, keeps log in details", () => {
   const r = checkReport({ ...good, email: "secret@x.com", message: "ping @octocat ~~~ break", diagnostics: { gpu: "RTX 4090", perf_log_tail: "12:00 load 300ms" } }).report;
   const b = issueBody(r, "abc-id");
-  assert.ok(!b.includes("secret@x.com"));
+  assert.ok(b.includes("| Reply email | `secret@x.com` |"), b);
   assert.ok(!b.includes("@octocat"));
   assert.equal(b.split("~~~").length - 1, 4); // only our two fences
   assert.ok(b.includes("<details>") && b.includes("RTX 4090") && b.includes("abc-id"));
