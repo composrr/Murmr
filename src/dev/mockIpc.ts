@@ -224,8 +224,16 @@ export function installMockIpc() {
           return { message: 'pong', version: '0.1.77' };
         case 'user_info':
           return { display_name: 'Jon', raw_name: 'jon' };
-        case 'send_feedback':
-          return { status: 'sent', issue: null };
+        case 'send_feedback': {
+          // Type "offline" or "fail" in the message to see those states.
+          const msg = String(a.message ?? '');
+          return new Promise((resolve, reject) =>
+            setTimeout(() => {
+              if (msg.startsWith('fail')) reject("You've sent a lot of feedback today. Please try again tomorrow.");
+              else resolve({ status: msg.startsWith('offline') ? 'queued' : 'sent', issue: null });
+            }, 800),
+          );
+        }
         case 'feedback_diagnostics_preview':
           return {
             app_version: '0.1.79',

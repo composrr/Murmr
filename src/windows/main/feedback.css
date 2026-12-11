@@ -1,0 +1,241 @@
+/* Send feedback sheet. Values come from the approved design canvas
+   (https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t); colors use the app
+   tokens so light mode follows along. */
+
+.fb-backdrop {
+  --fb-backdrop: rgba(9, 9, 11, 0.55);
+  --fb-sheet: linear-gradient(180deg, rgba(40, 40, 46, 0.92), rgba(24, 24, 28, 0.92));
+  --fb-seg-on: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.06));
+  --fb-seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --fb-field: rgba(255, 255, 255, 0.05);
+  background: var(--fb-backdrop);
+}
+[data-theme='light'] .fb-backdrop {
+  --fb-backdrop: rgba(24, 24, 27, 0.32);
+  --fb-sheet: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 248, 250, 0.95));
+  --fb-seg-on: #ffffff;
+  --fb-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --fb-field: #ffffff;
+}
+
+.fb-sheet {
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 22px;
+  border: 1px solid var(--border-control);
+  background: var(--fb-sheet);
+  box-shadow: var(--glass-highlight), var(--shadow-window);
+  backdrop-filter: blur(40px) saturate(150%);
+  -webkit-backdrop-filter: blur(40px) saturate(150%);
+}
+.fb-sheet:focus {
+  outline: none;
+}
+
+/* Only the middle scrolls, so Send stays reachable in a short window.
+   The negative margin gives focus rings room inside the scroll box, and the
+   10px scrollbar always has its space so fields don't shift when it shows. */
+.fb-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: scroll;
+  margin: -4px -24px;
+  padding: 4px 14px 4px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fb-body > * {
+  flex-shrink: 0;
+}
+
+.fb-close {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-control);
+  color: var(--text-secondary);
+}
+
+.fb-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-control);
+}
+.fb-seg label {
+  position: relative;
+  cursor: pointer;
+}
+.fb-seg span {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: color 0.12s ease;
+}
+.fb-seg label:hover span,
+.fb-seg input:checked + span {
+  color: var(--text-primary);
+}
+.fb-seg input:checked + span {
+  border-color: var(--border-control);
+  background: var(--fb-seg-on);
+  box-shadow: var(--fb-seg-shadow);
+}
+.fb-seg input:focus-visible + span {
+  outline: 2px solid rgb(var(--accent-rgb) / 0.7);
+  outline-offset: 1px;
+}
+
+.fb-field {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border-control);
+  background: var(--fb-field);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.fb-field::placeholder {
+  color: var(--text-quaternary);
+}
+.fb-field:focus {
+  outline: none;
+  border-color: rgb(var(--accent-rgb) / 0.6);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);
+}
+textarea.fb-field {
+  display: block;
+  height: 130px;
+  padding: 12px;
+  resize: none;
+}
+input.fb-field {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.fb-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-control);
+  cursor: pointer;
+}
+.fb-check:checked {
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+}
+.fb-check + svg {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  pointer-events: none;
+  opacity: 0;
+  color: var(--text-on-primary);
+}
+.fb-check:checked + svg {
+  opacity: 1;
+}
+
+.fb-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.12s ease, opacity 0.12s ease, transform 0.12s ease;
+}
+.fb-btn:hover:not(:disabled),
+.fb-close:hover:not(:disabled) {
+  background: var(--bg-selected);
+}
+.fb-btn-main {
+  padding: 0 18px;
+  border: 0;
+  background: var(--text-primary);
+  color: var(--text-on-primary);
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgb(var(--accent-rgb) / 0.25);
+}
+.fb-btn-main:hover:not(:disabled) {
+  background: var(--text-primary);
+  opacity: 0.92;
+}
+.fb-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.fb-btn:disabled,
+.fb-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.fb-btn-main:disabled {
+  box-shadow: none;
+}
+
+/* Plain --danger is too pale on the pink box in light mode. */
+.fb-error-lead {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--danger) 78%, var(--text-primary));
+}
+
+.fb-badge {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: rgb(var(--fb-tone));
+  background: rgb(var(--fb-tone) / 0.14);
+  border: 1px solid rgb(var(--fb-tone) / 0.4);
+}
+
+/* The main window can shrink to 880x560. */
+@media (max-height: 640px) {
+  .fb-sheet {
+    gap: 12px;
+    padding: 20px 24px;
+  }
+  .fb-body {
+    gap: 12px;
+  }
+  textarea.fb-field {
+    height: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

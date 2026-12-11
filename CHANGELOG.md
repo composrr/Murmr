@@ -14,6 +14,11 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+### Improved
+
+- **Send feedback has its finished look.** Same form, now styled like the rest
+  of Murmr, and it fits small windows.
+
 ---
 
 ## v0.1.81 — Sign in and sync
