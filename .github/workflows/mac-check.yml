@@ -31,6 +31,16 @@ jobs:
           node-version: 20
           cache: npm
 
+      # The self-hosted Mac's rustup comes from Homebrew, which is keg-only:
+      # its rustc/cargo proxies live in the formula's bin, not on PATH, so
+      # dtolnay/rust-toolchain fails with "rustc: command not found".
+      - name: Put rustup proxies on PATH (self-hosted Mac)
+        if: runner.environment == 'self-hosted'
+        run: |
+          for p in "$HOME/.cargo/bin" /usr/local/opt/rustup/bin /opt/homebrew/opt/rustup/bin; do
+            if [ -d "$p" ]; then echo "$p" >> "$GITHUB_PATH"; fi
+          done
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
