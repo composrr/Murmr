@@ -22,6 +22,8 @@
 //
 // Flags: --skip-issues-token  --skip-pr-token  --skip-claude-token
 //        (keep what's already set)
+//        --no-open  (don't open token pages; you already have them open)
+//        --paste-claude-token  (reuse a Claude token you already have)
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +40,7 @@ const args = new Set(process.argv.slice(2));
 
 const patUrl = (name, description, perms) =>
   'https://github.com/settings/personal-access-tokens/new?' +
-  new URLSearchParams({ name, description, target_name: 'composrr', expires_in: '366', ...perms });
+  new URLSearchParams({ name, description, target_name: 'composrr', expires_in: '365', ...perms });
 
 const ISSUES_URL = patUrl(
   'Murmr feedback issues',
@@ -96,11 +98,15 @@ function step(n, text) {
 
 async function githubToken(n, title, url, repoName, perms, check) {
   step(n, title);
-  console.log('A GitHub page opens with the token filled in.');
-  console.log(`On it: under "Repository access" pick "Only select repositories" -> ${repoName}.`);
-  console.log(`Check the permissions say ${perms}. Click "Generate token", then copy it.`);
-  openUrl(url);
-  console.log(`(If no page opened: ${url})`);
+  if (args.has('--no-open')) {
+    console.log(`Copy the token for ${repoName} from the page you have open (select it, Ctrl+C).`);
+  } else {
+    console.log('A GitHub page opens with the token filled in.');
+    console.log(`On it: under "Repository access" pick "Only select repositories" -> ${repoName}.`);
+    console.log(`Check the permissions say ${perms}. Click "Generate token", then copy it.`);
+    openUrl(url);
+    console.log(`(If no page opened: ${url})`);
+  }
   for (;;) {
     const t = await askHidden('Paste the GitHub token (hidden): ');
     if (!t) continue;
@@ -117,8 +123,12 @@ async function githubToken(n, title, url, repoName, perms, check) {
 
 async function claudeToken() {
   step(3, 'Claude token for the triage agent');
-  console.log('This runs `claude setup-token`. Sign in if asked; it prints a token at the end. Copy it.');
-  run('claude', ['setup-token'], { stdio: 'inherit' });
+  if (args.has('--paste-claude-token')) {
+    console.log('Paste the Claude token you already have (starts with sk-ant-).');
+  } else {
+    console.log('This runs `claude setup-token`. Sign in if asked; it prints a token at the end. Copy it.');
+    run('claude', ['setup-token'], { stdio: 'inherit' });
+  }
   for (;;) {
     const t = await askHidden('Paste the Claude token (hidden): ');
     if (t.startsWith('sk-ant-')) return t;
@@ -132,7 +142,7 @@ function setSupabaseSecret(token) {
   const env = join(dir, 'secrets.env');
   writeFileSync(env, `FEEDBACK_GITHUB_TOKEN=${token}\n`, { mode: 0o600 });
   try {
-    const cmdArgs = ['-y', 'supabase@latest', 'secrets', 'set', '--project-ref', PROJECT_REF, '--env-file', env];
+    const cmdArgs = ['-y', 'supabase@latest', 'secrets', 'set', '--yes', '--project-ref', PROJECT_REF, '--env-file', env];
     let r = run('npx', cmdArgs, { stdio: 'inherit' });
     if (r.status !== 0) {
       console.log('Supabase needs you to sign in (use the personal account that owns draper-home).');
