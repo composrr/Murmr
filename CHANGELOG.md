@@ -14,8 +14,17 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.81 — Sign in and sync
+
 ### New
 
+- **Sign in with Google and sync your computers.** Your dictionary, insights,
+  streak and shared settings now match on every computer you sign in on. Click
+  "Sign in to sync" at the bottom left. The text of past dictations stays on
+  each computer unless you turn on "Sync past dictations". Recordings never
+  leave your computer. Signing in is optional.
 - **Send feedback.** A "Send feedback" button at the bottom left of the sidebar, just above Settings (and
   in the tray menu) lets you report a bug or share an idea in a few words.
   You can add an email for a reply and choose whether to include system info

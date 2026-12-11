@@ -96,7 +96,7 @@ export default function AccountCorner() {
             {signingIn ? 'Finish in your browser' : 'Sign in to sync'}
           </span>
           <span className="text-[11px] text-text-tertiary truncate">
-            {signingIn ? 'Signing in with Google…' : 'Share across your computers'}
+            {signingIn ? 'Signing in with Google…' : 'Across your computers'}
           </span>
         </span>
       </button>

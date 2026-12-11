@@ -18,8 +18,8 @@ import {
 } from './settings/categories';
 
 /// The sidebar has two modes:
-///  - main: Home / Insights / Dictionary, with Settings at the bottom-left
-///    just above the version number;
+///  - main: Home / Insights / Dictionary, then at the bottom-left Send
+///    feedback, Settings, the version number, and the account line last;
 ///  - settings: every Settings category (plus search), with a Back button.
 /// Settings "takes over" the sidebar rather than adding a second column, so
 /// the content keeps its full width at the 880 px minimum window size.
@@ -99,8 +99,6 @@ export default function Sidebar({ version }: { version: string }) {
       {inSettings ? <SettingsNav /> : <MainNav />}
 
       <div className="flex-shrink-0 flex flex-col gap-[2px] pt-3">
-        {/* Account line + popover. Settings mode has the Account page instead. */}
-        {!inSettings && <AccountCorner />}
         {/* Shown in both modes. Also in the tray menu (Rust side). */}
         <button
           type="button"
@@ -112,6 +110,13 @@ export default function Sidebar({ version }: { version: string }) {
         </button>
         {!inSettings && <SettingsButton />}
         <div className="px-3 pt-2 text-[11px] text-text-tertiary num">Murmr v{version}</div>
+        {/* Account line + popover, always the very bottom item. Settings mode
+            has the Account page instead. */}
+        {!inSettings && (
+          <div className="mt-2 pt-2 border-t border-border-hairline">
+            <AccountCorner />
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -2,12 +2,12 @@
 
 ## Now
 
-- Latest release: v0.1.80 (Mac now lowers music while dictating), 2026-12-11.
-- Feedback button (composrr/Murmr#2) merged into main 2026-12-11.
-- Google sign-in + sync: branch `claude/accounts-sync-9e660f`. Engine, local storage, server and tests are built; the UI is Settings › Account (`src/windows/main/settings/Account.tsx`), laid out from the canvas https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt. PR composrr/Murmr#4 (draft). Sidebar corner line + popover: `src/windows/main/account/AccountCorner.tsx`. Not built from the canvas yet: the onboarding step, the device names on the Sync row, and a switch to turn settings sync off (settings always sync).
+- Latest release: v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
+- Feedback form still has its plain look: `FeedbackDialog.tsx` works, final styling waits on Jon's OK of https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t.
+- Google sign-in + sync (composrr/Murmr#4, merged). Engine, local storage, server and tests are built; the UI is Settings › Account (`src/windows/main/settings/Account.tsx`), laid out from the canvas https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt. Sidebar corner line + popover (very bottom, under the version number): `src/windows/main/account/AccountCorner.tsx`. Not built from the canvas yet: the onboarding step, the device names on the Sync row, and a switch to turn settings sync off (settings always sync).
   - Server: draper-home, schema `murmr` (`supabase/migrations/20261211_murmr_sync.sql`, applied). Redirects 127.0.0.1:53682-53684 added to the allow list.
   - Syncs: dictionary, suggestions, streaks/insights (per-device numbers added up), milestones, shared settings. Dictation word counts/times/app names sync for Insights; dictation TEXT only with "Sync past dictations" (off by default). Audio never leaves.
-  - NOT TESTED (both OS): real Google sign-in and a PC↔Mac sync between two installs. Needs Jon to sign in on each.
+  - Jon signed in with Google on the PC 2026-12-11 and it said Synced. NOT TESTED: sync between two installs (PC↔Mac). Next: sign in on the Mac and check the dictionary matches.
   - Sign-in port: the app lets the OS pick a free port (port 0); Supabase accepts any port on 127.0.0.1 (checked 2026-12-11). Fixed ports 53682-53684 failed on Jon's PC because Windows reserves 53626-53725 (Hyper-V/WinNAT). Bind failures go to perf.log as `[sync] sign-in port failures`.
   - NOT TESTED ON MAC: keychain save of the sign-in token, the browser hand-back to 127.0.0.1, device name via `scutil`.
   - Feedback ↔ account: signed in, the feedback form starts with the account email, and the app adds the sign-in token at send time (never saved in the offline queue). The server function checks the token with Supabase Auth and stores `user_id`; the issue says "Account: signed in". Deployed 2026-12-11 (v4, verify_jwt stays OFF: the deploy tool turns it on, so set it back after every deploy).
@@ -17,6 +17,7 @@
 
 ## Log
 
+- 2026-12-11: v0.1.81 released with composrr/Murmr#2, #3 and #4. Account line moved to the very bottom of the sidebar.
 - 2026-12-11: Accounts + sync built under the UI: `src-tauri/src/sync/` (Google PKCE sign-in, PostgREST client, background engine), `db/sync_store.rs` + schema v5 (merge rules, 13 tests), Insights read local + other devices. Server rules dry-run checked (LWW, earliest milestone, row security).
 - 2026-12-11: Settings section (branch `claude/settings-section-e3a356`, draft PR). Sidebar: Home / Insights / Dictionary, then Settings + version at the bottom left; Settings takes over the sidebar with categories + search. Pages in `src/windows/main/settings/`, search index in `settings/categories.tsx` (add new rows there). Old routes redirect. Account category reserved (hidden) for sign-in. Design canvas: https://claude.ai/artifact/C2aekaGTjUwPAgYqjdZrPV. NOT TESTED ON MAC: Permissions category, Cmd+, shortcut, sidebar vibrancy behind the new list.
 - 2026-12-11: Send feedback (branch `claude/feedback-d4cfe5`, not merged). App button + tray item → Supabase Edge Function `murmr-feedback` (draper-home, table `murmr.feedback`) → issue in PRIVATE repo `composrr/murmr-feedback` labeled `feedback` → Claude workflow there (Linux) triages and may open a draft PR in `composrr/Murmr`. Needs Jon to run `node scripts/feedback-secrets.mjs` once. Final UI waits on design approval: https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t. Details: section "Feedback pipeline" below.

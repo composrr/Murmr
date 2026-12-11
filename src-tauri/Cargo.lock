@@ -2764,7 +2764,7 @@ dependencies = [
 
 [[package]]
 name = "murmr"
-version = "0.1.80"
+version = "0.1.81"
 dependencies = [
  "arboard",
  "base64 0.22.1",
