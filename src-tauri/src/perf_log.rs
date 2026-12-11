@@ -51,6 +51,12 @@ pub fn init(app_data_dir: PathBuf) {
     let _ = FALLBACK_LOG_PATH.set(fallback);
 }
 
+/// Where perf.log is written (the app-data copy), once `init` has run.
+/// Used by Send feedback to attach the last lines when the user agrees.
+pub fn log_path() -> Option<PathBuf> {
+    LOG_PATH.get().and_then(|p| p.clone())
+}
+
 /// Append a single line. Best-effort: any IO error is swallowed since
 /// missing logs shouldn't crash the dictation flow. Writes to BOTH the
 /// primary `<app_data>/perf.log` AND the fallback `<exe_dir>/perf.log`

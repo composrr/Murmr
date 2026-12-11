@@ -84,6 +84,12 @@ const PermissionsIcon = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+const FeedbackIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...ICON_PROPS} {...p}>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
 const TOP: NavItem[] = [
   { to: '/', label: 'Home', Icon: HomeIcon },
   { to: '/insights', label: 'Insights', Icon: InsightsIcon },
@@ -123,6 +129,14 @@ export default function Sidebar({ version }: { version: string }) {
         <NavItemLink key={item.to} item={item} />
       ))}
       <div className="mt-auto flex flex-col gap-[10px]">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('murmr:open-feedback'))}
+          className="flex items-center gap-[10px] h-[34px] px-3 rounded-[10px] text-[13px] text-text-secondary hover:text-text-primary hover:bg-bg-row transition-colors duration-150 text-left"
+        >
+          <FeedbackIcon />
+          <span>Send feedback</span>
+        </button>
         <EngineCard />
         <div className="px-3 text-[11px] text-text-quaternary num">Murmr v{version}</div>
       </div>

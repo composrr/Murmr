@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ping } from '../../lib/ipc';
+import { listenOpenFeedback, ping } from '../../lib/ipc';
 import { useTheme } from '../../hooks/useTheme';
 import { UpdaterProvider, useSharedUpdater } from '../../hooks/UpdaterContext';
 import ReleaseNotes from './ReleaseNotes';
+import FeedbackDialog from './FeedbackDialog';
 import Sidebar from './Sidebar';
 import UpdateBanner from './UpdateBanner';
 import Home from './pages/Home';
@@ -41,6 +42,24 @@ function AppBody() {
     const open = () => setShowReleaseNotes(true);
     window.addEventListener('murmr:open-release-notes', open);
     return () => window.removeEventListener('murmr:open-release-notes', open);
+  }, []);
+
+  // Send feedback form: opened from the sidebar button (window event) or the
+  // tray menu (Tauri event from the Rust side).
+  const [showFeedback, setShowFeedback] = useState(false);
+  useEffect(() => {
+    const open = () => setShowFeedback(true);
+    window.addEventListener('murmr:open-feedback', open);
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    listenOpenFeedback(open)
+      .then((u) => (cancelled ? u() : (unlisten = u)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      window.removeEventListener('murmr:open-feedback', open);
+      if (unlisten) unlisten();
+    };
   }, []);
 
   useEffect(() => {
@@ -104,6 +123,7 @@ function AppBody() {
   return (
     <HashRouter>
       <div className="h-screen flex flex-col bg-bg-window text-text-primary">
+        {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
         {showReleaseNotes && (
           <ReleaseNotes onClose={() => setShowReleaseNotes(false)} />
         )}

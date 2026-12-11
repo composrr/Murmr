@@ -627,3 +627,32 @@ export function updateTranscriptionText(
 export function listenSuggestionsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen<null>('murmr:suggestions-changed', () => handler());
 }
+
+// ---------- Send feedback ----------
+
+export type FeedbackKind = 'bug' | 'idea' | 'other';
+
+export interface FeedbackSendResult {
+  /** "sent" = stored on the server; "queued" = offline, Murmr sends it later. */
+  status: 'sent' | 'queued';
+  issue: number | null;
+}
+
+export function sendFeedback(args: {
+  kind: FeedbackKind;
+  message: string;
+  email: string | null;
+  includeDiagnostics: boolean;
+}): Promise<FeedbackSendResult> {
+  return invoke<FeedbackSendResult>('send_feedback', args);
+}
+
+/** Exactly what "Include system info" would attach, for the "What's this?" view. */
+export function feedbackDiagnosticsPreview(): Promise<Record<string, unknown>> {
+  return invoke<Record<string, unknown>>('feedback_diagnostics_preview');
+}
+
+/** Tray menu "Send feedback…" asks the main window to open the form. */
+export function listenOpenFeedback(handler: () => void): Promise<UnlistenFn> {
+  return listen<null>('murmr:open-feedback', () => handler());
+}
