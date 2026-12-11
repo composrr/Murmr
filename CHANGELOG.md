@@ -14,6 +14,10 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.82 — A better feedback form
+
 ### Improved
 
 - **Send feedback has its finished look.** Same form, now styled like the rest
