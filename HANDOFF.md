@@ -4,7 +4,7 @@
 
 - Latest release: v0.1.80 (Mac now lowers music while dictating), 2026-12-11.
 - Feedback button (composrr/Murmr#2) merged into main 2026-12-11.
-- Google sign-in + sync: branch `claude/accounts-sync-9e660f`. Engine, local storage, server and tests are built; the UI is a plain placeholder in the sidebar footer until Jon approves the design canvas (https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt). The real UI needs the new sidebar/settings from composrr/Murmr#3.
+- Google sign-in + sync: branch `claude/accounts-sync-9e660f`. Engine, local storage, server and tests are built; the UI is Settings › Account (`src/windows/main/settings/Account.tsx`), laid out from the canvas https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt. PR composrr/Murmr#4 (draft). Not built from the canvas yet: the sidebar account line/popover and the onboarding step (the parent asked for Settings only), the device names on the Sync row, and a switch to turn settings sync off (settings always sync).
   - Server: draper-home, schema `murmr` (`supabase/migrations/20261211_murmr_sync.sql`, applied). Redirects 127.0.0.1:53682-53684 added to the allow list.
   - Syncs: dictionary, suggestions, streaks/insights (per-device numbers added up), milestones, shared settings. Dictation word counts/times/app names sync for Insights; dictation TEXT only with "Sync past dictations" (off by default). Audio never leaves.
   - NOT TESTED (both OS): real Google sign-in and a PC↔Mac sync between two installs. Needs Jon to sign in on each.

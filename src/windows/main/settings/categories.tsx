@@ -127,15 +127,11 @@ const AboutIcon = svg(
 );
 
 export const CATEGORIES: Category[] = [
-  // Reserved for Google sign-in + sync (session `murmr-sync`, branch
-  // `accounts-sync`). When it lands: drop `hidden`, add the page to
-  // SettingsPage's PAGES map, and add its rows to SEARCH_INDEX.
   {
     id: 'account',
     label: 'Account',
-    blurb: 'Sign in to sync your dictionary and settings.',
+    blurb: 'Share your dictionary, insights and settings between your computers.',
     Icon: AccountIcon,
-    hidden: true,
   },
   { id: 'general', label: 'General', blurb: 'Your name, the look, and when Murmr runs.', Icon: GeneralIcon },
   { id: 'hotkeys', label: 'Hotkeys', blurb: 'The keys that start, cancel, and redo dictation.', Icon: HotkeysIcon },
@@ -182,6 +178,11 @@ export interface SearchEntry {
 }
 
 export const SEARCH_INDEX: SearchEntry[] = [
+  // Account
+  { name: 'Sign in with Google', category: 'account', keywords: 'account login log in google sync' },
+  { name: 'Sync', category: 'account', keywords: 'sync now devices computers mac pc account' },
+  { name: 'Past dictations', category: 'account', keywords: 'sync history text transcriptions share' },
+  { name: 'What syncs', category: 'account', keywords: 'sync dictionary insights streak settings' },
   // General
   { name: 'Display name', category: 'general', keywords: 'name greeting welcome' },
   { name: 'Appearance', category: 'general', keywords: 'theme dark light mode colour color' },
