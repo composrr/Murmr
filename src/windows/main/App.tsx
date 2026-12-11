@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { listenOpenFeedback, ping } from '../../lib/ipc';
 import { useTheme } from '../../hooks/useTheme';
 import { UpdaterProvider, useSharedUpdater } from '../../hooks/UpdaterContext';
@@ -10,12 +10,7 @@ import UpdateBanner from './UpdateBanner';
 import Home from './pages/Home';
 import Insights from './pages/Insights';
 import Dictionary from './pages/Dictionary';
-import General from './pages/General';
-import Microphone from './pages/Microphone';
-import Hotkeys from './pages/Hotkeys';
-import Preferences from './pages/Preferences';
-import Advanced from './pages/Advanced';
-import Permissions from './pages/Permissions';
+import SettingsPage from './settings/SettingsPage';
 
 export default function App() {
   // Wrap the actual app body in UpdaterProvider so the banner and Settings
@@ -141,18 +136,22 @@ function AppBody() {
           <Sidebar version={version} />
           <main className="relative flex-1 min-w-0 overflow-auto">
             <ScrollReset />
+            <SettingsShortcut />
             <div className="page-glow" aria-hidden="true" />
             <div className="relative z-[1] px-10 pt-9 pb-12 max-w-[1080px] mx-auto">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/insights" element={<Insights />} />
               <Route path="/dictionary" element={<Dictionary />} />
-              <Route path="/general" element={<General />} />
-              <Route path="/microphone" element={<Microphone />} />
-              <Route path="/hotkeys" element={<Hotkeys />} />
-              <Route path="/permissions" element={<Permissions />} />
-              <Route path="/preferences" element={<Preferences />} />
-              <Route path="/advanced" element={<Advanced />} />
+              <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
+              <Route path="/settings/:category" element={<SettingsPage />} />
+              {/* Old settings URLs, from before the Settings section. */}
+              <Route path="/general" element={<Navigate to="/settings/general" replace />} />
+              <Route path="/microphone" element={<Navigate to="/settings/microphone" replace />} />
+              <Route path="/hotkeys" element={<Navigate to="/settings/hotkeys" replace />} />
+              <Route path="/permissions" element={<Navigate to="/settings/permissions" replace />} />
+              <Route path="/preferences" element={<Navigate to="/settings/overlay" replace />} />
+              <Route path="/advanced" element={<Navigate to="/settings/engine" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </div>
@@ -161,6 +160,22 @@ function AppBody() {
       </div>
     </HashRouter>
   );
+}
+
+/// Ctrl+, (Cmd+, on Mac) opens Settings, the usual desktop shortcut.
+function SettingsShortcut() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === ',' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        navigate('/settings');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+  return null;
 }
 
 /// Each page starts at the top (the scroll container is shared).

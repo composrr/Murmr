@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getSettings, saveSettings, type Settings } from '../../../lib/ipc';
 import HotkeyCapture, { displayName } from './HotkeyCapture';
-import { Pill, Row, SettingsHeader } from './settings-ui';
+import { Pill, Row } from './settings-ui';
+import CategoryHeader from '../settings/CategoryHeader';
 
 export default function Hotkeys() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -30,10 +31,7 @@ export default function Hotkeys() {
 
   return (
     <div className="max-w-[720px]">
-      <SettingsHeader
-        title="Hotkeys"
-        subtitle="Recording shortcut, re-paste shortcut, cancel key, and tap-vs-hold threshold."
-      />
+      <CategoryHeader id="hotkeys" />
 
       <Row name="Recording shortcut" hint="Tap to toggle, hold to push-to-talk. Click and press the key you want.">
         <HotkeyCapture
@@ -110,8 +108,8 @@ export default function Hotkeys() {
         name="Command shortcut"
         hint={
           command
-            ? `Select text, press ${displayName(command)}, and say what to do ("make this shorter", "translate to Spanish"). With nothing selected, say what to write. Needs your Anthropic API key (Preferences → AI cleanup); the text and your instruction are sent to Anthropic.`
-            : 'Rewrite selected text by voice ("make this shorter", "turn this into bullets"). Needs your Anthropic API key (Preferences → AI cleanup). Click the chip → press a key. Click "clear" to disable.'
+            ? `Select text, press ${displayName(command)}, and say what to do ("make this shorter", "translate to Spanish"). With nothing selected, say what to write. Needs your Anthropic API key (Settings → AI cleanup); the text and your instruction are sent to Anthropic.`
+            : 'Rewrite selected text by voice ("make this shorter", "turn this into bullets"). Needs your Anthropic API key (Settings → AI cleanup). Click the chip → press a key. Click "clear" to disable.'
         }
       >
         <div className="flex items-center gap-2 w-[260px]">

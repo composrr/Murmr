@@ -14,8 +14,8 @@ import {
   Pill,
   Row,
   SectionHeader,
-  SettingsHeader,
 } from './settings-ui';
+import CategoryHeader from '../settings/CategoryHeader';
 import { createLevelNormalizer } from '../../../lib/waveform';
 
 const WAVEFORM_BARS = 25;
@@ -105,10 +105,7 @@ export default function Microphone() {
 
   return (
     <div className="max-w-[720px]">
-      <SettingsHeader
-        title="Microphone"
-        subtitle="Pick the input device and test the mic."
-      />
+      <CategoryHeader id="microphone" />
 
       <Row name="Input device" hint="Murmr captures from this microphone">
         <NativeSelect

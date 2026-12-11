@@ -19,7 +19,10 @@ type TestState =
 export default function AiCleanupSection({
   settings,
   update,
+  heading = true,
 }: {
+  /** Show the "AI cleanup" section header (off when it has a page of its own). */
+  heading?: boolean;
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
 }) {
@@ -93,7 +96,7 @@ export default function AiCleanupSection({
 
   return (
     <>
-      <SectionHeader>AI cleanup</SectionHeader>
+      {heading && <SectionHeader>AI cleanup</SectionHeader>}
       <Row
         name="AI cleanup"
         hint={
