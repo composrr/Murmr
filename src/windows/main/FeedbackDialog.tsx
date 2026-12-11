@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { feedbackDiagnosticsPreview, sendFeedback, type FeedbackKind } from '../../lib/ipc';
+import { accountStatus, feedbackDiagnosticsPreview, sendFeedback, type FeedbackKind } from '../../lib/ipc';
 
 // PLACEHOLDER UI. Works end to end (sends, queues offline, shows errors), but
 // the final look waits for Jon's approval of the design canvas:
@@ -25,6 +25,17 @@ export default function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
   const [preview, setPreview] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
+
+  // Signed in: start with the account's email (they can still clear it).
+  // The report is linked to the account on the server either way.
+  useEffect(() => {
+    accountStatus()
+      .then((s) => {
+        const e = s.profile?.email;
+        if (e) setEmail((cur) => cur || e);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

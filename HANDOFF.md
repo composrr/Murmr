@@ -9,6 +9,7 @@
   - Syncs: dictionary, suggestions, streaks/insights (per-device numbers added up), milestones, shared settings. Dictation word counts/times/app names sync for Insights; dictation TEXT only with "Sync past dictations" (off by default). Audio never leaves.
   - NOT TESTED (both OS): real Google sign-in and a PC↔Mac sync between two installs. Needs Jon to sign in on each.
   - NOT TESTED ON MAC: keychain save of the sign-in token, the browser hand-back to 127.0.0.1, device name via `scutil`.
+  - Feedback ↔ account: signed in, the feedback form starts with the account email, and the app adds the sign-in token at send time (never saved in the offline queue). The server function checks the token with Supabase Auth and stores `user_id`; the issue says "Account: signed in". Code is in `supabase/functions/murmr-feedback/index.ts` (tests pass) but NOT DEPLOYED yet: the deploy needs Jon's OK. Until then reports still work, just without the account link.
   - Local Windows builds: Vulkan SDK is now installed on the PC; use a short target folder (`CARGO_TARGET_DIR=C:\Users\jondr\.mt`) or whisper's Vulkan shader build fails on long worktree paths.
 - iPhone app dropped 2026-12-10: `composrr/murmr-ios` archived, removed from sync and Mac build lists.
 - NOT TESTED ON MAC: v0.1.80 ducking compiled on the Mac but nobody has heard it work yet. Check `[duck] mac:` lines in perf.log (should say which device and the volume before/after). Mason (UAD Volt 176 interface) reported the bug.

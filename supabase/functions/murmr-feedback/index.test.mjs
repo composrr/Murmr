@@ -1,7 +1,7 @@
 // Run: node --test supabase/functions/murmr-feedback/index.test.mjs  (node 23.6+ strips TS types)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReport, issueTitle, issueBody, issueLabels, defang, LIMITS, REPO } from "./index.ts";
+import { checkReport, issueTitle, issueBody, issueLabels, defang, userToken, LIMITS, REPO } from "./index.ts";
 
 const good = { kind: "bug", message: "Hotkey stops after sleep", install_id: "0f6c2a1e-7b1d-4c4e-9f00-1234567890ab", app_version: "0.1.80", os: "Windows 11" };
 
@@ -52,3 +52,15 @@ test("body shows reply email (private repo), defangs mentions and fences, keeps 
   assert.ok(noDiag.includes("chose not to include"));
 });
 test("defang", () => assert.equal(defang("a@b"), "a@\u200bb"));
+
+test("user token is optional and never part of the stored report", () => {
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.abcDEF123_-";
+  assert.equal(userToken({ user_token: jwt }), jwt);
+  assert.equal(userToken({}), null);
+  assert.equal(userToken({ user_token: "bad token with spaces and more" }), null);
+  const c = checkReport({ kind: "bug", message: "x", install_id: "abcdef12", user_token: jwt });
+  assert.equal(c.ok, true);
+  assert.equal("user_token" in c.report, false);
+  assert.match(issueBody(c.report, "id1", true), /Account \| signed in/);
+  assert.match(issueBody(c.report, "id1"), /Account \| not signed in/);
+});

@@ -100,9 +100,15 @@ export function checkReport(body: unknown): Checked {
   };
 }
 
+/** The signed-in user's token from the app, if any. Never stored. */
+export function userToken(body: unknown): string | null {
+  const t = body && typeof body === "object" ? (body as Record<string, unknown>).user_token : null;
+  return typeof t === "string" && /^[A-Za-z0-9._-]{20,4096}$/.test(t) ? t : null;
+}
+
 /** Stop @mentions and stray markup in user text from doing anything on GitHub. */
 export function defang(s: string): string {
-  return s.replace(/@/g, "@​").replace(/~~~/g, "~​~~");
+  return s.replace(/@/g, "@\u200b").replace(/~~~/g, "~\u200b~~");
 }
 
 export function issueTitle(r: Pick<Report, "kind" | "message">): string {
@@ -117,7 +123,7 @@ export function issueLabels(kind: Kind): string[] {
   return kind === "other" ? ["feedback"] : ["feedback", kind];
 }
 
-export function issueBody(r: Report, id: string): string {
+export function issueBody(r: Report, id: string, signedIn = false): string {
   const d = r.diagnostics ?? {};
   const line = (k: string, v: unknown) =>
     v === undefined || v === null || v === "" ? "" : `| ${k} | ${defang(String(v)).replace(/\|/g, "\\|").replace(/\n/g, " ")} |\n`;
@@ -134,6 +140,7 @@ export function issueBody(r: Report, id: string): string {
   }
   // In a code span so the address copies cleanly and can't @mention anyone.
   s += r.email ? `| Reply email | \`${r.email.replace(/[`|\\]/g, "")}\` |\n` : line("Reply email", "none");
+  s += line("Account", signedIn ? "signed in" : "not signed in");
   s += line("Install", r.install_id.slice(0, 8));
   s += line("Feedback id", id);
   if (typeof perf_log_tail === "string" && perf_log_tail.trim()) {
@@ -189,7 +196,20 @@ async function sha256(s: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function openIssue(e: Env, r: Report, id: string): Promise<void> {
+/** Ask Supabase Auth who owns this token. Bad or expired token: null. */
+async function userIdFor(e: Env, token: string | null): Promise<string | null> {
+  if (!token) return null;
+  try {
+    const res = await fetch(`${e.url}/auth/v1/user`, { headers: { apikey: e.key, Authorization: `Bearer ${token}` } });
+    if (!res.ok) return null;
+    const u = await res.json();
+    return typeof u?.id === "string" ? u.id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openIssue(e: Env, r: Report, id: string, signedIn = false): Promise<void> {
   if (!e.gh) {
     await rest(e, `feedback?id=eq.${id}`, {
       method: "PATCH",
@@ -205,7 +225,7 @@ async function openIssue(e: Env, r: Report, id: string): Promise<void> {
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "murmr-feedback",
     },
-    body: JSON.stringify({ title: issueTitle(r), body: issueBody(r, id), labels: issueLabels(r.kind) }),
+    body: JSON.stringify({ title: issueTitle(r), body: issueBody(r, id, signedIn), labels: issueLabels(r.kind) }),
   });
   const patch = res.ok
     ? await res.json().then((j) => ({ github_issue_number: j.number, github_issue_url: j.html_url, github_error: null }))
@@ -222,8 +242,8 @@ async function retryPending(e: Env, skipId: string): Promise<void> {
     `feedback?select=*&github_issue_number=is.null&id=neq.${skipId}&created_at=gte.${encodeURIComponent(week)}&order=created_at.asc&limit=3`,
   );
   if (!r.ok) return;
-  for (const row of (await r.json()) as (Report & { id: string })[]) {
-    await openIssue(e, row, row.id).catch(() => {});
+  for (const row of (await r.json()) as (Report & { id: string; user_id: string | null })[]) {
+    await openIssue(e, row, row.id, !!row.user_id).catch(() => {});
   }
 }
 
@@ -257,10 +277,11 @@ export async function handler(req: Request): Promise<Response> {
     return json(429, { error: "rate_limited" });
   }
 
+  const userId = await userIdFor(e, userToken(parsed));
   const ins = await rest(e, "feedback", {
     method: "POST",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ ...r, client_ip_hash: ipHash }),
+    body: JSON.stringify({ ...r, client_ip_hash: ipHash, user_id: userId }),
   });
   if (!ins.ok) {
     console.error("insert failed", ins.status, await ins.text());
@@ -269,7 +290,7 @@ export async function handler(req: Request): Promise<Response> {
   const [row] = await ins.json();
   const id: string = row.id;
 
-  await openIssue(e, r, id).catch((err) => console.error("issue failed", err));
+  await openIssue(e, r, id, !!userId).catch((err) => console.error("issue failed", err));
   await retryPending(e, id).catch(() => {});
 
   const after = await rest(e, `feedback?select=github_issue_number&id=eq.${id}`).then((x) => x.json()).catch(() => []);

@@ -117,7 +117,7 @@ pub async fn send_feedback(
         let diag = include_diagnostics.then(|| diagnostics(&engine));
         let payload = core::build_payload(&input, &install_id, env!("CARGO_PKG_VERSION"), &os_string(), diag);
         let outcome = match core::client() {
-            Some(c) => core::post(&c, core::ENDPOINT, &payload),
+            Some(c) => core::post(&c, core::ENDPOINT, &with_account(&payload)),
             None => Outcome::Retry("no http client".into()),
         };
         crate::perf_log::append(&format!("[feedback] send: {:?}", short(&outcome)));
@@ -133,6 +133,20 @@ pub async fn send_feedback(
     })
     .await
     .map_err(|e| format!("Couldn't send: {e}"))?
+}
+
+/// Signed in: add the account's access token so the server can link the
+/// report to the account (it checks the token itself; the app never claims a
+/// user id). Added at send time only, so the offline queue file never holds
+/// a token.
+fn with_account(payload: &Value) -> Value {
+    let mut p = payload.clone();
+    if crate::sync::auth::has_saved_session() {
+        if let Ok(token) = crate::sync::auth::access_token() {
+            p["user_token"] = Value::String(token);
+        }
+    }
+    p
 }
 
 fn short(o: &Outcome) -> String {
@@ -154,7 +168,7 @@ pub fn start_background_flush() {
                 let q = core::queue_path(&data_dir());
                 if q.exists() {
                     if let Some(c) = core::client() {
-                        let (sent, left) = core::flush(&q, |p| core::post(&c, core::ENDPOINT, p));
+                        let (sent, left) = core::flush(&q, |p| core::post(&c, core::ENDPOINT, &with_account(p)));
                         crate::perf_log::append(&format!("[feedback] queue: sent {sent}, waiting {left}"));
                     }
                 }
