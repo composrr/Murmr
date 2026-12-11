@@ -179,12 +179,29 @@ fn respond(mut stream: TcpStream, ok: bool) {
 }
 
 fn bind_listener() -> Result<(TcpListener, u16), SyncError> {
-    for port in CALLBACK_PORTS {
-        if let Ok(l) = TcpListener::bind(("127.0.0.1", port)) {
-            return Ok((l, port));
+    let (result, failures) = bind_first(&CALLBACK_PORTS);
+    if !failures.is_empty() {
+        crate::perf_log::append(&format!("[sync] sign-in port failures: {}", failures.join("; ")));
+    }
+    result.ok_or_else(|| {
+        SyncError::Other("Murmr couldn't open a sign-in port on this computer. Details are in perf.log.".into())
+    })
+}
+
+/// Bind the first port that works on 127.0.0.1. Returns the listener and the
+/// real port (so 0 becomes the port the OS picked), plus "port: error" for
+/// every port that failed before it.
+fn bind_first(ports: &[u16]) -> (Option<(TcpListener, u16)>, Vec<String>) {
+    let mut failures = Vec::new();
+    for &port in ports {
+        let bound = TcpListener::bind(("127.0.0.1", port))
+            .and_then(|l| l.local_addr().map(|a| (l, a.port())));
+        match bound {
+            Ok(found) => return (Some(found), failures),
+            Err(e) => failures.push(format!("{port}: {e}")),
         }
     }
-    Err(SyncError::Other("Murmr couldn't open a sign-in port. Close other Murmr windows and try again.".into()))
+    (None, failures)
 }
 
 /// Wait for the browser to hit `/callback`. Polls so `cancel` can stop it.
@@ -340,6 +357,28 @@ mod tests {
         // RFC 7636 appendix B example.
         let known = b64url(&Sha256::digest(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
         assert_eq!(known, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    }
+
+    #[test]
+    fn sign_in_port_is_picked_by_the_os_and_real() {
+        // Port 0 comes first, so the OS picks a free port: never a fixed one
+        // that Windows may have reserved.
+        assert_eq!(CALLBACK_PORTS[0], 0);
+        let (found, failures) = bind_first(&CALLBACK_PORTS);
+        let (_l, port) = found.expect("a free port");
+        assert_ne!(port, 0, "must report the port the OS picked");
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn sign_in_port_falls_back_and_reports_failures() {
+        let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let busy = taken.local_addr().unwrap().port();
+        let (found, failures) = bind_first(&[busy, 0]);
+        let (_l, port) = found.expect("falls back to a free port");
+        assert_ne!(port, busy);
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].starts_with(&format!("{busy}: ")), "{failures:?}");
     }
 
     #[test]

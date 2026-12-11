@@ -22,8 +22,12 @@ pub const SUPABASE_URL: &str = "https://cxwqhefyuymkiaflewgz.supabase.co";
 pub const SUPABASE_KEY: &str = "sb_publishable_cphnKxgdfJZQjoazLL6asQ_kOfWnrLH";
 pub const SCHEMA: &str = "murmr";
 
-/// Loopback ports registered in the project's redirect allow list.
-pub const CALLBACK_PORTS: [u16; 3] = [53682, 53683, 53684];
+/// Ports tried for the sign-in hand-back, in order. 0 = the OS picks any free
+/// port. Supabase accepts any port on 127.0.0.1 (loopback redirects, RFC 8252;
+/// checked 2026-12-11), so no fixed port is needed. Fixed ports broke on
+/// Windows, which reserves port ranges (Hyper-V/WinNAT) that change per
+/// machine and per reboot. The fixed ones are only a fallback.
+pub const CALLBACK_PORTS: [u16; 4] = [0, 53682, 53683, 53684];
 
 fn http() -> &'static reqwest::blocking::Client {
     use std::sync::OnceLock;
