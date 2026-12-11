@@ -95,6 +95,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
 # AI cleanup: API key storage in Windows Credential Manager / macOS Keychain.
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+base64 = "0.22"
+getrandom = "0.3"
 # ---- end HTTP block ----
 
 # Win32 APIs for HUD positioning (focus module).

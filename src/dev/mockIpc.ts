@@ -4,6 +4,7 @@
 /// page is not running inside Tauri (e.g. `npm run dev`, then open
 /// http://localhost:1420 in a normal browser). It never ships in a build.
 
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type {
   DictionaryEntry,
@@ -144,6 +145,20 @@ const suggestions: DictionarySuggestion[] = [
   { id: 2, type: 'replacement', trigger: 'tory', expansion: 'Tauri', count: 2, example: 'the tory build', first_seen_at: now - DAY, last_seen_at: now },
 ];
 
+let mockSignedIn = false;
+let mockSyncedAt: number | null = null;
+function mockAccount() {
+  return {
+    state: mockSignedIn ? 'synced' : 'signed_out',
+    profile: mockSignedIn
+      ? { user_id: 'dev', email: 'you@example.com', name: 'Jon Draper', avatar_url: null }
+      : null,
+    last_synced_at: mockSignedIn ? mockSyncedAt : null,
+    history_sync: settings.sync_history,
+    message: null,
+  };
+}
+
 let settings: Settings = {
   appearance: 'dark',
   launch_at_login: true,
@@ -196,6 +211,7 @@ let settings: Settings = {
   ai_cleanup: true,
   command_hotkey: 'AltRight',
   live_preview: true,
+  sync_history: false,
 };
 
 export function installMockIpc() {
@@ -232,6 +248,26 @@ export function installMockIpc() {
           return suggestions;
         case 'get_settings':
           return settings;
+        case 'account_status':
+          return mockAccount();
+        case 'sync_now':
+          mockSignedIn && (mockSyncedAt = Date.now());
+          return mockAccount();
+        case 'set_history_sync':
+          settings = { ...settings, sync_history: Boolean(a.on) };
+          return mockAccount();
+        case 'account_sign_in':
+          // Dev only: pretend the browser sign-in finished right away.
+          mockSignedIn = true;
+          mockSyncedAt = Date.now();
+          setTimeout(() => emit('murmr:sync-status', mockAccount()), 400);
+          return null;
+        case 'account_cancel_sign_in':
+          return null;
+        case 'account_sign_out':
+          mockSignedIn = false;
+          setTimeout(() => emit('murmr:sync-status', mockAccount()), 400);
+          return null;
         case 'save_settings':
           settings = a.newSettings as Settings;
           return null;

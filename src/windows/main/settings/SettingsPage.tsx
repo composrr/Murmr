@@ -4,6 +4,7 @@ import Hotkeys from '../pages/Hotkeys';
 import Microphone from '../pages/Microphone';
 import Permissions from '../pages/Permissions';
 import About from './About';
+import Account from './Account';
 import Advanced from './Advanced';
 import AiCleanup from './AiCleanup';
 import { DEFAULT_CATEGORY, findCategory, type CategoryId } from './categories';
@@ -14,7 +15,7 @@ import SpeechEngine from './SpeechEngine';
 import TextFormatting from './TextFormatting';
 
 const PAGES: Partial<Record<CategoryId, ComponentType>> = {
-  // account: added when Google sign-in + sync lands (see categories.tsx).
+  account: Account,
   general: General,
   hotkeys: Hotkeys,
   microphone: Microphone,

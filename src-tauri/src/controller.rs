@@ -870,6 +870,7 @@ impl Controller {
                                 }
                                 perf_log::append("[ctrl] fillers persisted");
                                 let _ = app.emit("murmr:transcription-saved", &());
+                                crate::sync::engine::nudge();
                                 perf_log::append("[ctrl] transcription-saved event emitted");
 
                                 // Background-fire any milestone notifications

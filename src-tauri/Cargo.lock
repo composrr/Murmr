@@ -2767,11 +2767,13 @@ name = "murmr"
 version = "0.1.80"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "core-foundation 0.10.1",
  "core-graphics 0.24.0",
  "cpal",
  "crossbeam-channel",
  "enigo",
+ "getrandom 0.3.4",
  "hound",
  "keyring",
  "log",

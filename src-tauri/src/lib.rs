@@ -14,6 +14,7 @@ mod perf_log;
 mod permissions;
 mod settings;
 mod sounds;
+mod sync;
 mod transcribe;
 
 use std::path::PathBuf;
@@ -47,6 +48,7 @@ pub struct AppState {
     db: Arc<Db>,
     settings: Arc<SettingsStore>,
     practice_mode: Arc<AtomicBool>,
+    sync: Arc<sync::engine::SyncEngine>,
 }
 
 // ---------- IPC types ----------
@@ -184,7 +186,9 @@ fn search_transcriptions(
 
 #[tauri::command]
 fn delete_transcription(id: i64, state: State<'_, AppState>) -> Result<(), String> {
-    state.db.delete_transcription(id)
+    state.db.delete_transcription(id)?;
+    sync::engine::nudge();
+    Ok(())
 }
 
 #[tauri::command]
@@ -324,6 +328,7 @@ fn learn_and_notify(
     let touched = db.record_suggestions(&candidates, edited)?;
     if !touched.is_empty() {
         let _ = app.emit("murmr:suggestions-changed", ());
+        sync::engine::nudge();
     }
     Ok(touched)
 }
@@ -344,6 +349,7 @@ fn accept_dictionary_suggestion(
 ) -> Result<i64, String> {
     let entry_id = state.db.accept_suggestion(id)?;
     let _ = app.emit("murmr:suggestions-changed", ());
+    sync::engine::nudge();
     Ok(entry_id)
 }
 
@@ -355,6 +361,7 @@ fn dismiss_dictionary_suggestion(
 ) -> Result<(), String> {
     state.db.dismiss_suggestion(id)?;
     let _ = app.emit("murmr:suggestions-changed", ());
+    sync::engine::nudge();
     Ok(())
 }
 
@@ -372,6 +379,7 @@ fn update_transcription_text(
         return Err("Transcript text can't be empty.".into());
     }
     let old = state.db.update_transcription_text(id, text)?;
+    sync::engine::nudge();
     match learn_and_notify(&old, text, &app, &state.db) {
         Ok(s) => Ok(s),
         Err(e) => {
@@ -428,13 +436,15 @@ fn create_dictionary_entry(
     is_regex: bool,
     state: State<'_, AppState>,
 ) -> Result<i64, String> {
-    state.db.create_dictionary_entry(
+    let id = state.db.create_dictionary_entry(
         &entry_type,
         &trigger,
         expansion.as_deref(),
         description.as_deref(),
         is_regex,
-    )
+    )?;
+    sync::engine::nudge();
+    Ok(id)
 }
 
 #[tauri::command]
@@ -456,12 +466,16 @@ fn update_dictionary_entry(
         description.as_deref(),
         is_regex,
         enabled,
-    )
+    )?;
+    sync::engine::nudge();
+    Ok(())
 }
 
 #[tauri::command]
 fn delete_dictionary_entry(id: i64, state: State<'_, AppState>) -> Result<(), String> {
-    state.db.delete_dictionary_entry(id)
+    state.db.delete_dictionary_entry(id)?;
+    sync::engine::nudge();
+    Ok(())
 }
 
 // ----- Settings -----
@@ -472,7 +486,11 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(new_settings: Settings, state: State<'_, AppState>) -> Result<(), String> {
+fn save_settings(mut new_settings: Settings, state: State<'_, AppState>) -> Result<(), String> {
+    // "Sync past dictations" only changes through set_history_sync (it has
+    // side effects); keep the stored value whatever the page sent.
+    let old_settings = state.settings.get();
+    new_settings.sync_history = old_settings.sync_history;
     // Push hotkey changes to the live listener BEFORE persisting so the user
     // never observes a window where the saved string disagrees with the
     // bound key. Parsing failures keep the prior config silently — the
@@ -487,7 +505,12 @@ fn save_settings(new_settings: Settings, state: State<'_, AppState>) -> Result<(
     hotkey::update_config(new_hotkeys);
     hotkey::set_pause_during_fullscreen(new_settings.pause_during_fullscreen);
 
+    let synced_changed =
+        sync::settings_sync::subset(&old_settings) != sync::settings_sync::subset(&new_settings);
     state.settings.replace(new_settings)?;
+    if synced_changed {
+        sync::engine::note_settings_changed(&state.db);
+    }
     // Engine (session A): hot-swap the model if model / GPU / VAD changed.
     // No-op when they didn't; the load runs in the background.
     state.engine.request_reload();
@@ -663,12 +686,61 @@ fn purge_older_transcriptions(state: State<'_, AppState>) -> Result<usize, Strin
 
 #[tauri::command]
 fn clear_last_24_hours(state: State<'_, AppState>) -> Result<usize, String> {
-    state.db.clear_last_24_hours()
+    let n = state.db.clear_last_24_hours()?;
+    sync::engine::nudge();
+    Ok(n)
 }
 
 #[tauri::command]
 fn clear_all_transcriptions(state: State<'_, AppState>) -> Result<usize, String> {
-    state.db.clear_all_transcriptions()
+    let n = state.db.clear_all_transcriptions()?;
+    sync::engine::nudge();
+    Ok(n)
+}
+
+// ----- Account + sync -----
+
+#[tauri::command]
+fn account_status(state: State<'_, AppState>) -> sync::engine::Status {
+    state.sync.status()
+}
+
+/// Opens Google sign-in in the browser. Returns at once; watch
+/// `murmr:sync-status` for the result.
+#[tauri::command]
+fn account_sign_in(state: State<'_, AppState>) -> Result<(), String> {
+    state.sync.begin_sign_in()
+}
+
+#[tauri::command]
+fn account_cancel_sign_in(state: State<'_, AppState>) {
+    state.sync.cancel_sign_in();
+}
+
+#[tauri::command]
+async fn account_sign_out(state: State<'_, AppState>) -> Result<(), String> {
+    let engine = Arc::clone(&state.sync);
+    async_runtime::spawn_blocking(move || engine.sign_out())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sync_now(state: State<'_, AppState>) -> Result<sync::engine::Status, String> {
+    let engine = Arc::clone(&state.sync);
+    async_runtime::spawn_blocking(move || {
+        engine.sync_once();
+        engine.status()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_history_sync(on: bool, state: State<'_, AppState>) -> Result<sync::engine::Status, String> {
+    state.sync.set_history_sync(on)?;
+    sync::engine::nudge();
+    Ok(state.sync.status())
 }
 
 // ----- Audio devices -----
@@ -1284,11 +1356,16 @@ pub fn run() {
     // time) and the Controller (built in setup) reference the same atomic.
     let practice_mode = Arc::new(AtomicBool::new(false));
 
+    // Accounts + sync: background worker; idle until the user signs in.
+    let sync_engine = sync::engine::SyncEngine::start(Arc::clone(&db), Arc::clone(&settings));
+    let sync_for_setup = Arc::clone(&sync_engine);
+
     let app_state = AppState {
         engine: Arc::clone(&engine),
         db: Arc::clone(&db),
         settings: Arc::clone(&settings),
         practice_mode: Arc::clone(&practice_mode),
+        sync: Arc::clone(&sync_engine),
     };
     perf_log::append("[startup] state ready, starting Tauri builder");
     // Sends feedback that was saved while offline (waits 30 s, then every 15 min).
@@ -1337,6 +1414,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
+            sync_for_setup.attach_app(app.handle().clone());
             // AppState is already managed via Builder::manage() above.
             // Anything in this setup() block runs concurrent with WebView
             // load — keep stuff that the React app needs out of here.
@@ -1451,6 +1529,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ping,
+            account_status,
+            account_sign_in,
+            account_cancel_sign_in,
+            account_sign_out,
+            sync_now,
+            set_history_sync,
             user_info,
             record_and_transcribe,
             recent_transcriptions,

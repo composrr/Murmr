@@ -1,4 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import AccountCorner from './account/AccountCorner';
 import {
   useEffect,
   useId,
@@ -98,6 +99,8 @@ export default function Sidebar({ version }: { version: string }) {
       {inSettings ? <SettingsNav /> : <MainNav />}
 
       <div className="flex-shrink-0 flex flex-col gap-[2px] pt-3">
+        {/* Account line + popover. Settings mode has the Account page instead. */}
+        {!inSettings && <AccountCorner />}
         {/* Shown in both modes. Also in the tray menu (Rust side). */}
         <button
           type="button"
