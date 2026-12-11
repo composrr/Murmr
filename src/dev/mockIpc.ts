@@ -196,6 +196,7 @@ let settings: Settings = {
   ai_cleanup: true,
   command_hotkey: 'AltRight',
   live_preview: true,
+  sync_history: false,
 };
 
 export function installMockIpc() {
@@ -232,6 +233,16 @@ export function installMockIpc() {
           return suggestions;
         case 'get_settings':
           return settings;
+        case 'account_status':
+        case 'sync_now':
+          return { state: 'signed_out', profile: null, last_synced_at: null, history_sync: false, message: null };
+        case 'set_history_sync':
+          settings = { ...settings, sync_history: Boolean(a.on) };
+          return { state: 'signed_out', profile: null, last_synced_at: null, history_sync: settings.sync_history, message: null };
+        case 'account_sign_in':
+        case 'account_cancel_sign_in':
+        case 'account_sign_out':
+          return null;
         case 'save_settings':
           settings = a.newSettings as Settings;
           return null;

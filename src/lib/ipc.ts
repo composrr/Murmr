@@ -308,6 +308,10 @@ export interface Settings {
   /** Rough text in the HUD while recording. null = off (default). */
   live_preview: boolean | null;
   // ---- end live preview ----
+
+  // ---- Accounts + sync ----
+  /** "Sync past dictations". Change it with setHistorySync, not saveSettings. */
+  sync_history: boolean;
 }
 
 export function getSettings(): Promise<Settings> {
@@ -655,4 +659,72 @@ export function feedbackDiagnosticsPreview(): Promise<Record<string, unknown>> {
 /** Tray menu "Send feedback…" asks the main window to open the form. */
 export function listenOpenFeedback(handler: () => void): Promise<UnlistenFn> {
   return listen<null>('murmr:open-feedback', () => handler());
+}
+
+// ----- Account + sync -----
+
+export type SyncState =
+  | 'signed_out'
+  | 'signing_in'
+  | 'syncing'
+  | 'synced'
+  | 'offline'
+  | 'needs_sign_in'
+  | 'error';
+
+export interface AccountProfile {
+  user_id: string;
+  email: string | null;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+export interface SyncStatus {
+  state: SyncState;
+  profile: AccountProfile | null;
+  /** Unix ms of the last good sync. */
+  last_synced_at: number | null;
+  history_sync: boolean;
+  message: string | null;
+}
+
+export interface SyncChanged {
+  dictionary: boolean;
+  suggestions: boolean;
+  history: boolean;
+  insights: boolean;
+  settings: boolean;
+}
+
+export function accountStatus(): Promise<SyncStatus> {
+  return invoke<SyncStatus>('account_status');
+}
+
+/** Opens Google sign-in in the browser; the result arrives via listenSyncStatus. */
+export function accountSignIn(): Promise<void> {
+  return invoke<void>('account_sign_in');
+}
+
+export function accountCancelSignIn(): Promise<void> {
+  return invoke<void>('account_cancel_sign_in');
+}
+
+export function accountSignOut(): Promise<void> {
+  return invoke<void>('account_sign_out');
+}
+
+export function syncNow(): Promise<SyncStatus> {
+  return invoke<SyncStatus>('sync_now');
+}
+
+export function setHistorySync(on: boolean): Promise<SyncStatus> {
+  return invoke<SyncStatus>('set_history_sync', { on });
+}
+
+export function listenSyncStatus(handler: (s: SyncStatus) => void): Promise<UnlistenFn> {
+  return listen<SyncStatus>('murmr:sync-status', (event) => handler(event.payload));
+}
+
+export function listenSyncChanged(handler: (c: SyncChanged) => void): Promise<UnlistenFn> {
+  return listen<SyncChanged>('murmr:sync-changed', (event) => handler(event.payload));
 }

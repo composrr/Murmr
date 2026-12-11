@@ -12,10 +12,13 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 
+pub mod sync_store;
+
 const SCHEMA_V1: &str = include_str!("schema/001_initial.sql");
 const SCHEMA_V2: &str = include_str!("schema/002_filler_counts.sql");
 const SCHEMA_V3: &str = include_str!("schema/003_milestones_and_filler_events.sql");
 const SCHEMA_V4: &str = include_str!("schema/004_dictionary_suggestions.sql");
+const SCHEMA_V5: &str = include_str!("schema/005_sync.sql");
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Transcription {
@@ -99,6 +102,18 @@ impl Db {
             conn.execute("INSERT INTO schema_version (version) VALUES (4)", [])
                 .map_err(|e| format!("record schema v4: {e}"))?;
         }
+        if current_version < 5 {
+            // ALTER TABLE is not idempotent: run v5 in one transaction so a
+            // crash halfway can't leave a half-migrated file behind.
+            let tx = conn
+                .transaction()
+                .map_err(|e| format!("schema v5 tx: {e}"))?;
+            tx.execute_batch(SCHEMA_V5)
+                .map_err(|e| format!("apply schema v5: {e}"))?;
+            tx.execute("INSERT INTO schema_version (version) VALUES (5)", [])
+                .map_err(|e| format!("record schema v5: {e}"))?;
+            tx.commit().map_err(|e| format!("commit schema v5: {e}"))?;
+        }
 
         Ok(())
     }
@@ -113,8 +128,8 @@ impl Db {
         let now = unix_ms_now();
         let conn = self.conn.lock();
         conn.execute(
-            "INSERT INTO transcriptions (text, word_count, duration_ms, target_app, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO transcriptions (text, word_count, duration_ms, target_app, created_at, updated_at, sync_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, lower(hex(randomblob(16))))",
             params![text, word_count, duration_ms, target_app, now],
         )
         .map_err(|e| format!("insert transcription: {e}"))?;
@@ -125,8 +140,15 @@ impl Db {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
+                // Other devices' dictations show up here only when "Sync past
+                // dictations" is on (their text is null otherwise). They get
+                // negative ids so delete/fix can tell them apart.
                 "SELECT id, text, word_count, duration_ms, target_app, created_at
-                 FROM transcriptions ORDER BY created_at DESC LIMIT ?1",
+                 FROM transcriptions
+                 UNION ALL
+                 SELECT -rowid, text, word_count, duration_ms, target_app, created_at
+                 FROM remote_transcriptions WHERE text IS NOT NULL
+                 ORDER BY created_at DESC LIMIT ?1",
             )
             .map_err(|e| format!("prepare recent: {e}"))?;
         let rows = stmt
@@ -178,7 +200,26 @@ impl Db {
     }
 
     pub fn delete_transcription(&self, id: i64) -> Result<(), String> {
+        let now = unix_ms_now();
         let conn = self.conn.lock();
+        if id < 0 {
+            // Another device's dictation (see `recent_transcriptions`).
+            conn.execute(
+                "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+                 SELECT 'transcription', sync_id, ?2 FROM remote_transcriptions WHERE rowid = ?1",
+                params![-id, now],
+            )
+            .map_err(|e| format!("tombstone remote transcription: {e}"))?;
+            conn.execute("DELETE FROM remote_transcriptions WHERE rowid = ?1", params![-id])
+                .map_err(|e| format!("delete remote transcription: {e}"))?;
+            return Ok(());
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+             SELECT 'transcription', sync_id, ?2 FROM transcriptions WHERE id = ?1 AND sync_id IS NOT NULL",
+            params![id, now],
+        )
+        .map_err(|e| format!("tombstone transcription: {e}"))?;
         conn.execute("DELETE FROM transcriptions WHERE id = ?1", params![id])
             .map_err(|e| format!("delete transcription: {e}"))?;
         Ok(())
@@ -204,6 +245,12 @@ impl Db {
 
     pub fn clear_all_transcriptions(&self) -> Result<usize, String> {
         let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+             SELECT 'transcription', sync_id, ?2 FROM transcriptions WHERE ?1 = ?1 AND sync_id IS NOT NULL",
+            params![0, unix_ms_now()],
+        )
+        .map_err(|e| format!("tombstone all: {e}"))?;
         let n = conn
             .execute("DELETE FROM transcriptions", [])
             .map_err(|e| format!("clear all: {e}"))?;
@@ -213,6 +260,12 @@ impl Db {
     pub fn clear_last_24_hours(&self) -> Result<usize, String> {
         let cutoff_ms = unix_ms_now() - 86_400_000;
         let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+             SELECT 'transcription', sync_id, ?2 FROM transcriptions WHERE created_at >= ?1 AND sync_id IS NOT NULL",
+            params![cutoff_ms, unix_ms_now()],
+        )
+        .map_err(|e| format!("tombstone 24h: {e}"))?;
         let n = conn
             .execute(
                 "DELETE FROM transcriptions WHERE created_at >= ?1",
@@ -300,6 +353,12 @@ impl Db {
 
     pub fn delete_dictionary_entry(&self, id: i64) -> Result<(), String> {
         let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+             SELECT 'dictionary', sync_id, ?2 FROM dictionary_entries WHERE id = ?1 AND sync_id IS NOT NULL",
+            params![id, unix_ms_now()],
+        )
+        .map_err(|e| format!("tombstone dict: {e}"))?;
         conn.execute("DELETE FROM dictionary_entries WHERE id=?1", params![id])
             .map_err(|e| format!("delete dict: {e}"))?;
         Ok(())
@@ -337,7 +396,7 @@ impl Db {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT word, count FROM filler_counts WHERE count > 0
+                "SELECT word, count FROM all_filler_counts WHERE count > 0
                  ORDER BY count DESC, word ASC LIMIT ?1",
             )
             .map_err(|e| format!("top fillers prepare: {e}"))?;
@@ -356,7 +415,7 @@ impl Db {
     pub fn total_fillers_removed(&self) -> Result<i64, String> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT COALESCE(SUM(count), 0) FROM filler_counts",
+            "SELECT COALESCE(SUM(count), 0) FROM all_filler_counts",
             [],
             |row| row.get(0),
         )
@@ -369,7 +428,7 @@ impl Db {
     pub fn top_phrases(&self, limit: i64) -> Result<Vec<PhraseCount>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare("SELECT text FROM transcriptions")
+            .prepare("SELECT text FROM all_transcriptions")
             .map_err(|e| format!("prepare phrases: {e}"))?;
         let texts: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(0))
@@ -422,7 +481,7 @@ impl Db {
     pub fn topic_breakdown(&self) -> Result<Vec<ThemeMatch>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare("SELECT text FROM transcriptions")
+            .prepare("SELECT text FROM all_transcriptions")
             .map_err(|e| format!("prepare topics: {e}"))?;
         let texts: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(0))
@@ -476,7 +535,7 @@ impl Db {
         let offset_secs = local_utc_offset_seconds() as i64;
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare("SELECT created_at FROM transcriptions")
+            .prepare("SELECT created_at FROM all_transcriptions")
             .map_err(|e| format!("prepare hours: {e}"))?;
         let rows = stmt
             .query_map([], |row| row.get::<_, i64>(0))
@@ -514,7 +573,7 @@ impl Db {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT day, transcription_count FROM streak_days
+                "SELECT day, transcription_count FROM all_streak_days
                  ORDER BY day DESC LIMIT ?1",
             )
             .map_err(|e| format!("prepare heatmap: {e}"))?;
@@ -537,14 +596,14 @@ impl Db {
         let (total_transcriptions, total_words, total_speech_ms): (i64, i64, i64) = conn
             .query_row(
                 "SELECT COUNT(*), COALESCE(SUM(word_count), 0), COALESCE(SUM(duration_ms), 0)
-                 FROM transcriptions",
+                 FROM all_transcriptions",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .map_err(|e| format!("totals query: {e}"))?;
 
         let mut day_rows: Vec<i64> = conn
-            .prepare("SELECT day FROM streak_days WHERE transcription_count > 0 ORDER BY day DESC")
+            .prepare("SELECT day FROM all_streak_days WHERE transcription_count > 0 ORDER BY day DESC")
             .map_err(|e| format!("prepare days: {e}"))?
             .query_map([], |row| row.get::<_, i64>(0))
             .map_err(|e| format!("query days: {e}"))?
@@ -602,7 +661,7 @@ impl Db {
     pub fn top_words(&self, limit: i64) -> Result<Vec<WordCount>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare("SELECT text FROM transcriptions")
+            .prepare("SELECT text FROM all_transcriptions")
             .map_err(|e| format!("prepare text: {e}"))?;
         let texts = stmt
             .query_map([], |row| row.get::<_, String>(0))
@@ -657,7 +716,7 @@ impl Db {
             let (words, ms): (i64, i64) = conn
                 .query_row(
                     "SELECT COALESCE(SUM(word_count), 0), COALESCE(SUM(duration_ms), 0)
-                     FROM transcriptions
+                     FROM all_transcriptions
                      WHERE created_at >= ?1 AND created_at < ?2",
                     params![start, end],
                     |row| Ok((row.get(0)?, row.get(1)?)),
@@ -686,7 +745,7 @@ impl Db {
         let longest_words = conn
             .query_row(
                 "SELECT id, text, word_count, duration_ms, target_app, created_at
-                 FROM transcriptions
+                 FROM all_transcriptions
                  WHERE word_count > 0
                  ORDER BY word_count DESC, created_at ASC
                  LIMIT 1",
@@ -697,7 +756,7 @@ impl Db {
         let longest_duration = conn
             .query_row(
                 "SELECT id, text, word_count, duration_ms, target_app, created_at
-                 FROM transcriptions
+                 FROM all_transcriptions
                  WHERE duration_ms > 0
                  ORDER BY duration_ms DESC, created_at ASC
                  LIMIT 1",
@@ -711,7 +770,7 @@ impl Db {
         let highest_wpm = conn
             .query_row(
                 "SELECT id, text, word_count, duration_ms, target_app, created_at
-                 FROM transcriptions
+                 FROM all_transcriptions
                  WHERE word_count >= 50 AND duration_ms > 0
                  ORDER BY (CAST(word_count AS REAL) / CAST(duration_ms AS REAL)) DESC,
                           created_at ASC
@@ -746,7 +805,7 @@ impl Db {
                 "SELECT COALESCE(target_app, '(unknown)') AS app,
                         COUNT(*) AS n,
                         COALESCE(SUM(duration_ms), 0) AS total_ms
-                 FROM transcriptions
+                 FROM all_transcriptions
                  GROUP BY app
                  ORDER BY n DESC, app ASC
                  LIMIT ?1",
@@ -782,7 +841,7 @@ impl Db {
         let top: Option<(String, i64)> = conn
             .query_row(
                 "SELECT word, SUM(count) AS total
-                 FROM filler_events
+                 FROM all_filler_events
                  WHERE removed_at >= ?1 AND removed_at < ?2
                  GROUP BY word
                  ORDER BY total DESC, word ASC
@@ -798,7 +857,7 @@ impl Db {
         let prior_count: i64 = conn
             .query_row(
                 "SELECT COALESCE(SUM(count), 0)
-                 FROM filler_events
+                 FROM all_filler_events
                  WHERE word = ?1 AND removed_at >= ?2 AND removed_at < ?3",
                 params![word, prior_start, prior_end],
                 |row| row.get(0),
@@ -1515,6 +1574,9 @@ impl Db {
     /// text so the caller can learn from the change. FTS stays in sync via
     /// the `transcriptions_au` trigger.
     pub fn update_transcription_text(&self, id: i64, text: &str) -> Result<String, String> {
+        if id < 0 {
+            return Err("This dictation came from another device. Fix it there.".into());
+        }
         let conn = self.conn.lock();
         let old: String = conn
             .query_row(
@@ -1525,8 +1587,9 @@ impl Db {
             .map_err(|e| format!("transcription {id} not found: {e}"))?;
         let word_count = text.split_whitespace().count() as i64;
         conn.execute(
-            "UPDATE transcriptions SET text = ?1, word_count = ?2 WHERE id = ?3",
-            params![text, word_count, id],
+            "UPDATE transcriptions SET text = ?1, word_count = ?2,
+                 updated_at = max(updated_at + 1, ?4) WHERE id = ?3",
+            params![text, word_count, id, unix_ms_now()],
         )
         .map_err(|e| format!("update transcription: {e}"))?;
         Ok(old)

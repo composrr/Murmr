@@ -209,6 +209,13 @@ pub struct Settings {
     #[serde(default)]
     pub live_preview: Option<bool>,
     // ---- end live preview ----
+
+    // ---- Accounts + sync ----
+    /// "Sync past dictations": send dictation text to the account so other
+    /// devices can see it. Off by default. Word counts and times for
+    /// Insights sync whenever the user is signed in; text only when this is on.
+    #[serde(default)]
+    pub sync_history: bool,
 }
 
 fn default_true() -> bool {
@@ -302,6 +309,8 @@ impl Default for Settings {
             // ---- Live preview ----
             live_preview: None,
             // ---- end live preview ----
+
+            sync_history: false,
         }
     }
 }
