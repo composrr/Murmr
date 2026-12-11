@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  appPaths,
   cancelModelDownload,
   deleteModel,
   downloadModel,
@@ -10,13 +9,9 @@ import {
   listenModelDownload,
   listModels,
   modelCatalog,
-  openAppDataFolder,
-  openPerfLog,
-  resetOnboarding,
   restartApp,
   retryGpuDetection,
   saveSettings,
-  type AppPaths,
   type CatalogModel,
   type EngineStatus,
   type ModelDownloadProgress,
@@ -29,9 +24,10 @@ import {
   SecondaryButton,
   SectionHeader,
   Segmented,
-  SettingsHeader,
   Toggle,
-} from './settings-ui';
+} from '../pages/settings-ui';
+import CategoryHeader from './CategoryHeader';
+import EngineStatusCard from './EngineStatusCard';
 
 const BASE_MODEL = 'ggml-base.en.bin';
 const AUTO = '__auto__';
@@ -46,17 +42,9 @@ function backendLabel(st: EngineStatus | null): string {
   return st.backend.device ? `${st.backend.kind} · ${st.backend.device}` : st.backend.kind;
 }
 
-const LOG_LEVELS = [
-  { value: 'error', label: 'Error' },
-  { value: 'warn', label: 'Warn' },
-  { value: 'info', label: 'Info (default)' },
-  { value: 'debug', label: 'Debug' },
-  { value: 'trace', label: 'Trace' },
-];
 
-export default function Advanced() {
+export default function SpeechEngine() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [paths, setPaths] = useState<AppPaths | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [catalog, setCatalog] = useState<CatalogModel[]>([]);
@@ -70,7 +58,6 @@ export default function Advanced() {
 
   useEffect(() => {
     getSettings().then(setSettings).catch(() => {});
-    appPaths().then(setPaths).catch(() => {});
     refreshModels();
     engineStatus().then(setEngine).catch(() => {});
     const unlisten = [
@@ -123,10 +110,10 @@ export default function Advanced() {
     return c ? c.label : file;
   };
 
-  if (!settings || !paths) {
+  if (!settings) {
     return (
       <div className="max-w-[720px]">
-        <SettingsHeader title="Advanced" />
+        <CategoryHeader id="engine" />
         <p className="text-[13px] text-text-quaternary">Loading…</p>
       </div>
     );
@@ -134,10 +121,9 @@ export default function Advanced() {
 
   return (
     <div className="max-w-[720px]">
-      <SettingsHeader
-        title="Advanced"
-        subtitle="Speech model, injection mode, log level."
-      />
+      <CategoryHeader id="engine" />
+
+      <EngineStatusCard engine={engine} catalog={catalog} />
 
       <SectionHeader>Speech model</SectionHeader>
       <Row
@@ -266,19 +252,6 @@ export default function Advanced() {
           ]}
         />
       </Row>
-      {/* ---- Live preview ---- */}
-      <Row
-        name="Live preview"
-        hint={
-          'Shows rough text in the HUD as you speak. Only the final, accurate pass is pasted. Works best with a GPU.'
-        }
-      >
-        <Toggle
-          on={settings.live_preview ?? false}
-          onChange={(v) => update({ live_preview: v })}
-        />
-      </Row>
-      {/* ---- end live preview ---- */}
       <Row
         name="Skip silence"
         hint="Removes pauses before transcribing (Silero VAD). Fewer phantom words and repeat loops on long takes."
@@ -318,71 +291,9 @@ export default function Advanced() {
         </div>
       </Row>
 
-      <SectionHeader>Injection</SectionHeader>
-      <Row name="Injection mode" hint="Clipboard-paste is the default; per-keystroke is a fallback for paste-blocking apps.">
-        <Segmented
-          value={settings.injection_mode}
-          onChange={(v) => update({ injection_mode: v })}
-          options={[
-            { value: 'clipboard', label: 'Clipboard' },
-            { value: 'keystroke', label: 'Per-keystroke' },
-          ]}
-        />
-      </Row>
-
-      <SectionHeader>Logging</SectionHeader>
-      <Row name="Log level">
-        <NativeSelect
-          value={settings.log_level}
-          onChange={(v) => update({ log_level: String(v) })}
-          options={LOG_LEVELS}
-        />
-      </Row>
-      <Row name="Open log file" hint="Murmr's debug log (tail this if something goes wrong)">
-        <SecondaryButton disabled>Open</SecondaryButton>
-      </Row>
-      <Row
-        name="Open transcribe perf log"
-        hint="One line per dictation: audio length, threads, full() time, total ms, real-time ratio"
-      >
-        <SecondaryButton onClick={() => openPerfLog().catch(() => {})}>
-          Open
-        </SecondaryButton>
-      </Row>
-
-      <SectionHeader>Files</SectionHeader>
-      <Row name="App data folder" hint="Database, settings, models, logs">
-        <SecondaryButton onClick={() => openAppDataFolder().catch(() => {})}>
-          Open
-        </SecondaryButton>
-      </Row>
-      <Row name="Database">
-        <span className="text-[12px] text-text-tertiary tabular-nums max-w-[420px] block text-right truncate">
-          {paths.db_path}
-        </span>
-      </Row>
-      <Row name="Settings">
-        <span className="text-[12px] text-text-tertiary tabular-nums max-w-[420px] block text-right truncate">
-          {paths.settings_path}
-        </span>
-      </Row>
-
-      <SectionHeader>Reset</SectionHeader>
-      <Row
-        name="Re-run first-run wizard"
-        hint="Closes the main window and reopens the welcome / mic test / practice flow"
-      >
-        <SecondaryButton onClick={() => resetOnboarding().catch(() => {})}>
-          Re-run
-        </SecondaryButton>
-      </Row>
-      <Row name="Reset Murmr to defaults" hint="Wipes settings; transcriptions/dictionary stay unless you explicitly clear them">
-        <SecondaryButton disabled>Reset</SecondaryButton>
-      </Row>
-
       <p className="text-[11px] text-text-quaternary mt-6">
         <Pill kind="info">Note</Pill>{' '}
-        Model, GPU and silence-skipping changes apply without a restart. Reset-to-defaults is still coming.
+        Model, GPU and silence-skipping changes apply without a restart.
       </p>
     </div>
   );

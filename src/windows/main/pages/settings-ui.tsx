@@ -2,8 +2,9 @@
 /// segmented control. Consecutive <Row>s join into one glass card on their
 /// own (see `.s-row` in settings-ui.css), so pages stay a plain list of rows.
 
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import './settings-ui.css';
+import { settingId } from '../settings/categories';
 
 export function SettingsHeader({
   title,
@@ -23,8 +24,19 @@ export function SettingsHeader({
 }
 
 export function SectionHeader({ children }: { children: ReactNode }) {
-  return <h2 className="eyebrow mt-9 mb-3 px-1">{children}</h2>;
+  // Plain-text headers get an id so Settings search can jump to them.
+  const id = typeof children === 'string' ? settingId(children) : undefined;
+  return (
+    <h2 id={id} className="eyebrow mt-9 mb-3 px-1 scroll-mt-6">
+      {children}
+    </h2>
+  );
 }
+
+/// The id of the enclosing Row's name, so the control inside it is announced
+/// with that name by screen readers (aria-labelledby).
+const RowLabel = createContext<string | undefined>(undefined);
+const useRowLabel = () => useContext(RowLabel);
 
 export function Row({
   name,
@@ -36,16 +48,21 @@ export function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="s-row flex items-center justify-between gap-6">
+    <div id={settingId(name)} className="s-row flex items-center justify-between gap-6">
       <div className="flex-1 min-w-0">
-        <div className="text-[13.5px] text-text-primary font-medium tracking-[-0.15px]">
+        <div
+          id={`${settingId(name)}-label`}
+          className="text-[13.5px] text-text-primary font-medium tracking-[-0.15px]"
+        >
           {name}
         </div>
         {hint && (
           <div className="text-[12px] leading-[1.5] text-text-tertiary mt-[3px]">{hint}</div>
         )}
       </div>
-      <div className="flex-shrink-0">{children}</div>
+      <div className="flex-shrink-0">
+        <RowLabel.Provider value={`${settingId(name)}-label`}>{children}</RowLabel.Provider>
+      </div>
     </div>
   );
 }
@@ -73,18 +90,24 @@ export function Toggle({
   onChange,
   disabled,
   accent = false,
+  label,
 }: {
+  /** Screen-reader name. Defaults to the enclosing Row's name. */
+  label?: string;
   on: boolean;
   onChange?: (value: boolean) => void;
   disabled?: boolean;
   /** Use the accent colour when on (reserved for the one feature that should pop). */
   accent?: boolean;
 }) {
+  const labelledBy = useRowLabel();
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      aria-label={label}
+      aria-labelledby={label ? undefined : labelledBy}
       onClick={() => !disabled && onChange?.(!on)}
       disabled={disabled}
       className={
@@ -119,12 +142,19 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
+  const labelledBy = useRowLabel();
   return (
-    <div className="inline-flex gap-[2px] rounded-full p-[3px] bg-bg-control border border-border-hairline">
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      className="inline-flex gap-[2px] rounded-full p-[3px] bg-bg-control border border-border-hairline"
+    >
       {options.map((opt) => {
         const active = value === opt.value;
         return (
           <button
+            type="button"
+            aria-pressed={active}
             key={opt.value}
             onClick={() => !disabled && onChange(opt.value)}
             disabled={disabled}
@@ -162,9 +192,11 @@ export function NativeSelect<T extends string | number>({
   options: Array<{ value: T; label: string }>;
   disabled?: boolean;
 }) {
+  const labelledBy = useRowLabel();
   return (
     <div className="relative inline-flex">
       <select
+        aria-labelledby={labelledBy}
         value={String(value)}
         disabled={disabled}
         onChange={(e) => {

@@ -16,11 +16,16 @@ _Anything currently in `main` that hasn't been tagged yet lands here._
 
 ### New
 
-- **Send feedback.** A "Send feedback" button at the bottom of the sidebar (and
+- **Send feedback.** A "Send feedback" button at the bottom left of the sidebar, just above Settings (and
   in the tray menu) lets you report a bug or share an idea in a few words.
   You can add an email for a reply and choose whether to include system info
   (app version, system, graphics card, and the speed log, never anything you
   dictated). If you're offline, Murmr keeps it and sends it later.
+
+### Improved
+- **Settings has its own place.** One Settings button sits at the bottom left, just above the version number. Click it and the sidebar turns into a list of setting types (General, Hotkeys, Microphone, Overlay & sounds, Text & formatting, AI cleanup, Speech engine, Privacy & history, Advanced, About). A Back button takes you where you were. Ctrl+, (Cmd+, on Mac) opens it too.
+- **Search your settings.** Type a word like "sound" or "GPU" and jump straight to that setting.
+- The model / GPU / "Listening" box left the sidebar. It now sits at the top of Settings → Speech engine.
 
 ---
 

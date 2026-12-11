@@ -38,7 +38,7 @@ export default function ModelReady(props: StepProps) {
       </div>
 
       <p className="text-[11px] text-text-quaternary mt-5 max-w-[560px] leading-[1.55]">
-        Switching models lands in Settings → Advanced (Phase 9 wiring). For now, base.en is what
+        Switching models lands in Settings → Speech engine (Phase 9 wiring). For now, base.en is what
         Murmr uses for every transcription.
       </p>
     </StepFrame>

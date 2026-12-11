@@ -1,31 +1,33 @@
-import { NavLink } from 'react-router-dom';
-import { useEffect, useState, type ComponentType, type SVGProps } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  engineStatus,
-  isMac,
-  listenEngineStatus,
-  modelCatalog,
-  type CatalogModel,
-  type EngineStatus,
-} from '../../lib/ipc';
-import { useDictationStatus } from '../../hooks/useDictationStatus';
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type KeyboardEvent,
+  type SVGProps,
+} from 'react';
+import {
+  ICON_PROPS,
+  searchSettings,
+  settingId,
+  visibleCategories,
+} from './settings/categories';
+
+/// The sidebar has two modes:
+///  - main: Home / Insights / Dictionary, with Settings at the bottom-left
+///    just above the version number;
+///  - settings: every Settings category (plus search), with a Back button.
+/// Settings "takes over" the sidebar rather than adding a second column, so
+/// the content keeps its full width at the 880 px minimum window size.
 
 interface NavItem {
   to: string;
   label: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }
-
-const ICON_PROPS: SVGProps<SVGSVGElement> = {
-  width: 15,
-  height: 15,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.7,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-};
 
 const HomeIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...ICON_PROPS} {...p}>
@@ -46,41 +48,16 @@ const DictionaryIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
   </svg>
 );
-const GeneralIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...ICON_PROPS} {...p}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
-  </svg>
-);
-const MicIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...ICON_PROPS} {...p}>
-    <rect x="9" y="3" width="6" height="12" rx="3" />
-    <path d="M5 11a7 7 0 0 0 14 0" />
-    <line x1="12" y1="18" x2="12" y2="22" />
-  </svg>
-);
-const HotkeysIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...ICON_PROPS} {...p}>
-    <rect x="3" y="6" width="18" height="12" rx="2" />
-    <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
-  </svg>
-);
-const PreferencesIcon = (p: SVGProps<SVGSVGElement>) => (
+const SettingsIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...ICON_PROPS} {...p}>
     <circle cx="12" cy="12" r="3" />
-    <path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
   </svg>
 );
-const AdvancedIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...ICON_PROPS} {...p}>
-    <polyline points="16 18 22 12 16 6" />
-    <polyline points="8 6 2 12 8 18" />
-  </svg>
-);
-const PermissionsIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...ICON_PROPS} {...p}>
-    <path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />
-    <path d="M9.5 12l1.8 1.8L15 10" />
+const SearchIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...ICON_PROPS} width={13} height={13} strokeWidth={2} {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-3.5-3.5" />
   </svg>
 );
 
@@ -90,45 +67,38 @@ const FeedbackIcon = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
-const TOP: NavItem[] = [
+const MAIN: NavItem[] = [
   { to: '/', label: 'Home', Icon: HomeIcon },
   { to: '/insights', label: 'Insights', Icon: InsightsIcon },
   { to: '/dictionary', label: 'Dictionary', Icon: DictionaryIcon },
 ];
 
-const BOTTOM: NavItem[] = [
-  { to: '/general', label: 'General', Icon: GeneralIcon },
-  { to: '/microphone', label: 'Microphone', Icon: MicIcon },
-  { to: '/hotkeys', label: 'Hotkeys', Icon: HotkeysIcon },
-  // macOS-only: the three TCC permissions Murmr needs. Windows/Linux don't
-  // gate these, so the panel (and this entry) only appear on macOS.
-  ...(isMac() ? [{ to: '/permissions', label: 'Permissions', Icon: PermissionsIcon }] : []),
-  { to: '/preferences', label: 'Preferences', Icon: PreferencesIcon },
-  { to: '/advanced', label: 'Advanced', Icon: AdvancedIcon },
-];
+// Where Back returns to: the last main page you were on.
+let lastMainPath = '/';
+// Set by Back so the main nav can put keyboard focus on the Settings button.
+let returningFromSettings = false;
 
 export default function Sidebar({ version }: { version: string }) {
+  const { pathname } = useLocation();
+  const inSettings = pathname.startsWith('/settings');
+
+  useEffect(() => {
+    if (!inSettings) lastMainPath = pathname;
+  }, [pathname, inSettings]);
+
   return (
     <aside
-      className="relative w-[224px] flex-shrink-0 flex flex-col px-3 pt-5 pb-4 gap-[2px] border-r border-border-hairline"
+      className="relative w-[224px] flex-shrink-0 flex flex-col px-3 pt-5 pb-4 border-r border-border-hairline"
       style={{
         background: 'var(--bg-chrome)',
         backdropFilter: 'blur(40px) saturate(150%)',
         WebkitBackdropFilter: 'blur(40px) saturate(150%)',
       }}
     >
-      <div className="flex items-center gap-[10px] px-3 pb-5">
-        <BrandMark />
-        <span className="text-[15px] font-semibold tracking-[-0.3px] text-text-primary">Murmr</span>
-      </div>
-      {TOP.map((item) => (
-        <NavItemLink key={item.to} item={item} />
-      ))}
-      <div className="eyebrow px-3 pt-6 pb-2 !text-[10.5px] !text-text-quaternary">Settings</div>
-      {BOTTOM.map((item) => (
-        <NavItemLink key={item.to} item={item} />
-      ))}
-      <div className="mt-auto flex flex-col gap-[10px]">
+      {inSettings ? <SettingsNav /> : <MainNav />}
+
+      <div className="flex-shrink-0 flex flex-col gap-[2px] pt-3">
+        {/* Shown in both modes. Also in the tray menu (Rust side). */}
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event('murmr:open-feedback'))}
@@ -137,66 +107,195 @@ export default function Sidebar({ version }: { version: string }) {
           <FeedbackIcon />
           <span>Send feedback</span>
         </button>
-        <EngineCard />
-        <div className="px-3 text-[11px] text-text-quaternary num">Murmr v{version}</div>
+        {!inSettings && <SettingsButton />}
+        <div className="px-3 pt-2 text-[11px] text-text-tertiary num">Murmr v{version}</div>
       </div>
     </aside>
   );
 }
 
-/// Live engine state: ready / listening / writing, plus model + GPU/CPU.
-function EngineCard() {
-  const [engine, setEngine] = useState<EngineStatus | null>(null);
-  const [catalog, setCatalog] = useState<CatalogModel[]>([]);
-  const { status } = useDictationStatus();
+function MainNav() {
+  return (
+    <nav aria-label="Main" className="flex-1 min-h-0 flex flex-col gap-[2px] sidebar-from-left">
+      <div className="flex items-center gap-[10px] px-3 pb-5">
+        <BrandMark />
+        <span className="text-[15px] font-semibold tracking-[-0.3px] text-text-primary">Murmr</span>
+      </div>
+      {MAIN.map((item) => (
+        <NavItemLink key={item.to} item={item} />
+      ))}
+    </nav>
+  );
+}
 
+function SettingsButton() {
+  const ref = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    engineStatus().then(setEngine).catch(() => {});
-    modelCatalog().then(setCatalog).catch(() => {});
-    let unlisten: (() => void) | null = null;
-    let cancelled = false;
-    listenEngineStatus(setEngine).then((u) => {
-      if (cancelled) u();
-      else unlisten = u;
-    });
-    return () => {
-      cancelled = true;
-      if (unlisten) unlisten();
-    };
+    if (returningFromSettings) {
+      returningFromSettings = false;
+      if (document.activeElement === document.body) ref.current?.focus();
+    }
   }, []);
+  return (
+    <NavLink
+      ref={ref}
+      to="/settings"
+      className="relative flex items-center gap-[10px] h-[34px] px-3 rounded-[10px] text-[13px] text-text-secondary hover:text-text-primary hover:bg-bg-row transition-colors duration-150"
+      aria-keyshortcuts="Control+Comma Meta+Comma"
+    >
+      <SettingsIcon />
+      <span>Settings</span>
+    </NavLink>
+  );
+}
 
-  if (!engine) return null;
+function SettingsNav() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [query, setQuery] = useState('');
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const resultsId = useId();
+  const categories = visibleCategories();
+  const results = query.trim() ? searchSettings(query) : null;
 
-  const busy =
-    status.kind === 'recording' || status.kind === 'command-recording'
-      ? { label: 'Listening', color: 'var(--danger)' }
-      : status.kind === 'transcribing' || status.kind === 'command-thinking'
-        ? { label: 'Writing it out', color: 'var(--accent)' }
-        : null;
-  const state = engine.loading
-    ? { label: 'Loading model', color: 'var(--accent)' }
-    : engine.last_error
-      ? { label: 'Needs attention', color: 'var(--danger)' }
-      : busy ?? { label: 'Ready', color: 'rgb(var(--good-rgb))' };
+  // Arriving from the Settings button (which just unmounted, leaving focus
+  // on <body>): keyboard focus lands on the open category, so Tab / arrows
+  // continue from there. Waits for the /settings -> /settings/general hop.
+  const pendingFocus = useRef(false);
+  useLayoutEffect(() => {
+    // After commit, so the unmounted button has already dropped focus.
+    pendingFocus.current = document.activeElement === document.body;
+  }, []);
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    const current = listRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (current && document.activeElement === document.body) {
+      current.focus();
+      pendingFocus.current = false;
+    }
+  }, [pathname]);
 
-  const model =
-    catalog.find((m) => m.file === engine.model_name)?.label ??
-    engine.model_name.replace(/^ggml-/, '').replace(/\.bin$/, '');
-  const backend = engine.backend.kind === 'CPU' ? 'CPU' : 'GPU';
+  const back = () => {
+    returningFromSettings = true;
+    navigate(lastMainPath);
+  };
+
+  const openResult = (category: string, name: string) => {
+    setQuery('');
+    navigate(`/settings/${category}?focus=${settingId(name)}`);
+  };
+
+  // Up/Down arrows move between the items in the list.
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = Array.from(listRef.current?.querySelectorAll<HTMLElement>('a, button') ?? []);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (i === -1) return;
+    e.preventDefault();
+    if (e.key === 'ArrowUp' && i === 0 && results) {
+      searchRef.current?.focus();
+      return;
+    }
+    const next = items[Math.min(items.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    next?.focus();
+  };
+
+  const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && query) {
+      e.preventDefault();
+      setQuery('');
+    } else if (e.key === 'Enter' && results?.[0]) {
+      e.preventDefault();
+      openResult(results[0].category, results[0].name);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      listRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    }
+  };
 
   return (
-    <div className="glass !rounded-[14px] p-3" title={engine.backend.device ?? undefined}>
-      <div className="flex items-center gap-2 text-[12px] text-text-primary">
-        <span
-          className="w-[7px] h-[7px] rounded-full"
-          style={{ background: state.color, boxShadow: `0 0 8px ${state.color}` }}
+    <nav aria-label="Settings" className="flex-1 min-h-0 flex flex-col sidebar-from-right">
+      <div className="flex items-center gap-[8px] px-1 pb-3 -mt-1">
+        <button
+          type="button"
+          onClick={back}
+          aria-label="Back"
+          title="Back"
+          className="w-[30px] h-[30px] flex-shrink-0 rounded-[9px] grid place-items-center text-text-secondary hover:text-text-primary border border-border-control bg-bg-control hover:border-border-strong transition-colors"
+        >
+          <svg {...ICON_PROPS} width={14} height={14} strokeWidth={2}>
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <h2 className="m-0 text-[15px] font-semibold tracking-[-0.3px] text-text-primary">Settings</h2>
+      </div>
+
+      <label className="flex items-center gap-2 h-[32px] mb-[10px] px-[10px] rounded-[10px] border border-border-control bg-bg-control text-text-tertiary focus-within:border-accent/70 focus-within:shadow-[0_0_0_3px_rgb(var(--accent-rgb)/0.18)] transition-[border-color,box-shadow]">
+        <SearchIcon />
+        <input
+          ref={searchRef}
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKey}
+          placeholder="Search settings"
+          aria-label="Search settings"
+          aria-controls={resultsId}
+          className="flex-1 min-w-0 bg-transparent border-0 outline-none focus-visible:!outline-none text-[12.5px] text-text-primary placeholder:text-text-tertiary"
         />
-        {state.label}
+      </label>
+
+      <div
+        ref={listRef}
+        id={resultsId}
+        onKeyDown={onListKey}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 flex flex-col gap-[2px]"
+      >
+        {results === null ? (
+          categories.map((c) => (
+            <NavItemLink
+              key={c.id}
+              compact
+              item={{ to: `/settings/${c.id}`, label: c.label, Icon: c.Icon }}
+            />
+          ))
+        ) : (
+          <>
+            <div className="eyebrow px-3 pt-1 pb-[6px] !text-[10.5px]" aria-live="polite">
+              {results.length === 0
+                ? 'No matches'
+                : `${results.length} ${results.length === 1 ? 'result' : 'results'}`}
+            </div>
+            {results.map((r) => {
+              const here = pathname === `/settings/${r.category}`;
+              return (
+                <button
+                  key={`${r.category}:${r.name}`}
+                  type="button"
+                  onClick={() => openResult(r.category, r.name)}
+                  className={
+                    'flex flex-col items-start gap-[1px] px-3 py-[7px] rounded-[10px] text-left transition-colors duration-150 ' +
+                    'text-text-secondary hover:text-text-primary hover:bg-bg-row focus-visible:text-text-primary'
+                  }
+                >
+                  <span className="text-[13px] leading-[1.35]">{r.name}</span>
+                  <span className="text-[11.5px] text-text-tertiary">
+                    {r.categoryLabel}
+                    {here ? ' · this page' : ''}
+                  </span>
+                </button>
+              );
+            })}
+            {results.length === 0 && (
+              <p className="px-3 pt-1 text-[11.5px] leading-[1.5] text-text-tertiary m-0">
+                Try a different word, like “sound”, “key” or “GPU”.
+              </p>
+            )}
+          </>
+        )}
       </div>
-      <div className="text-[11px] text-text-tertiary mt-1 truncate">
-        {model} · {backend}
-      </div>
-    </div>
+    </nav>
   );
 }
 
@@ -222,13 +321,14 @@ function BrandMark() {
   );
 }
 
-function NavItemLink({ item }: { item: NavItem }) {
+function NavItemLink({ item, compact = false }: { item: NavItem; compact?: boolean }) {
   return (
     <NavLink
       to={item.to}
       end={item.to === '/'}
       className={({ isActive }) =>
-        'relative flex items-center gap-[10px] h-[34px] px-3 rounded-[10px] text-[13px] transition-colors duration-150 ' +
+        'relative flex-shrink-0 flex items-center gap-[10px] px-3 rounded-[10px] text-[13px] transition-colors duration-150 ' +
+        (compact ? 'h-[32px] ' : 'h-[34px] ') +
         (isActive
           ? 'text-text-primary font-medium'
           : 'text-text-secondary hover:text-text-primary hover:bg-bg-row')

@@ -414,3 +414,35 @@ select option {
     animation: none;
   }
 }
+
+/* ---------- Sidebar: main <-> Settings swap ---------- */
+@keyframes sidebar-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+@keyframes sidebar-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+.sidebar-from-right {
+  animation: sidebar-from-right 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.sidebar-from-left {
+  animation: sidebar-from-left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes sidebar-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No sliding: a plain cross-fade instead. */
+  .sidebar-from-right,
+  .sidebar-from-left {
+    animation: sidebar-fade 0.15s ease-out both;
+  }
+}

@@ -1,26 +1,35 @@
 import { useEffect, useState } from 'react';
-import { useTheme } from '../../../hooks/useTheme';
 import { useDictationStatus } from '../../../hooks/useDictationStatus';
-import { useSharedUpdater } from '../../../hooks/UpdaterContext';
-import { type useUpdater } from '../../../hooks/useUpdater';
-import { displayName } from './HotkeyCapture';
+import { displayName } from '../pages/HotkeyCapture';
 import {
-  getSettings,
-  launchAtLoginActive,
-  ping,
+  appPaths,
+  openAppDataFolder,
+  openPerfLog,
   recordAndTranscribe,
-  saveSettings,
-  setLaunchAtLogin,
+  resetOnboarding,
   transcriptionCount,
-  userInfo,
-  type PingResponse,
-  type Settings,
+  type AppPaths,
   type TranscriptionResult,
 } from '../../../lib/ipc';
-import type { Theme } from '../../../lib/theme';
-import { Row, SectionHeader, Segmented, SecondaryButton, SettingsHeader, Toggle } from './settings-ui';
+import {
+  NativeSelect,
+  Pill,
+  Row,
+  SecondaryButton,
+  SectionHeader,
+  Segmented,
+} from '../pages/settings-ui';
+import CategoryHeader from './CategoryHeader';
+import { useSettings } from './useSettings';
 
-const THEMES: Theme[] = ['light', 'dark', 'auto'];
+const LOG_LEVELS = [
+  { value: 'error', label: 'Error' },
+  { value: 'warn', label: 'Warn' },
+  { value: 'info', label: 'Info (default)' },
+  { value: 'debug', label: 'Debug' },
+  { value: 'trace', label: 'Trace' },
+];
+
 const RECORD_SECONDS = 4;
 
 const STATUS_LABEL: Record<string, string> = {
@@ -48,51 +57,17 @@ type TestState =
   | { kind: 'done'; result: TranscriptionResult }
   | { kind: 'error'; message: string };
 
-export default function General() {
-  const { theme, setTheme } = useTheme();
+export default function Advanced() {
+  const { settings, update } = useSettings();
   const { status, lastInjected } = useDictationStatus();
-  // Shared instance with App.tsx's banner — clicking Check Now here will
-  // update the top-of-window banner and vice versa.
-  const updater = useSharedUpdater();
-  const [pong, setPong] = useState<PingResponse | null>(null);
-  const [user, setUser] = useState<string | null>(null);
+  const [paths, setPaths] = useState<AppPaths | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [test, setTest] = useState<TestState>({ kind: 'idle' });
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [autostartActive, setAutostartActive] = useState<boolean | null>(null);
 
   useEffect(() => {
-    ping().then(setPong).catch(() => {});
-    userInfo().then((u) => setUser(u.raw_name)).catch(() => {});
+    appPaths().then(setPaths).catch(() => {});
     transcriptionCount().then(setCount).catch(() => {});
-    getSettings().then(setSettings).catch(() => {});
-    launchAtLoginActive().then(setAutostartActive).catch(() => setAutostartActive(false));
   }, []);
-
-  const toggleAutostart = async (enabled: boolean) => {
-    setAutostartActive(enabled);
-    if (settings) {
-      const next = { ...settings, launch_at_login: enabled };
-      setSettings(next);
-    }
-    try {
-      await setLaunchAtLogin(enabled);
-    } catch (e) {
-      console.error('autostart toggle failed', e);
-      // Re-query truth from the OS in case it failed.
-      try {
-        const actual = await launchAtLoginActive();
-        setAutostartActive(actual);
-      } catch {}
-    }
-  };
-
-  const updateName = (name: string) => {
-    if (!settings) return;
-    const next = { ...settings, display_name: name };
-    setSettings(next);
-    saveSettings(next).catch(() => {});
-  };
 
   // Refresh count whenever we leave the recording → injected loop.
   useEffect(() => {
@@ -126,83 +101,83 @@ export default function General() {
 
   const isBusy = test.kind === 'recording' || test.kind === 'transcribing';
 
+  if (!settings || !paths) {
+    return (
+      <div className="max-w-[720px]">
+        <CategoryHeader id="advanced" />
+        <p className="text-[13px] text-text-quaternary">Loading…</p>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-[720px]">
-      <SettingsHeader
-        title="General"
-        subtitle={`${user ? `${user} · ` : ''}Murmr v${pong?.version ?? '0.1.0'}`}
-      />
+      <CategoryHeader id="advanced" />
 
-      {/* ---------- Settings rows ---------- */}
-      <Row name="Display name" hint='Used in the "Welcome back, …" greeting on Home'>
-        <input
-          type="text"
-          value={settings?.display_name ?? ''}
-          onChange={(e) => updateName(e.target.value)}
-          placeholder="Jon"
-          maxLength={32}
-          className="input-glass text-right w-[180px] !h-[34px]"
-        />
-      </Row>
-
-      <Row name="Microphone" hint="Used to capture your voice">
-        <select disabled className="input-glass !h-[34px] !text-text-tertiary opacity-70">
-          <option>{test.kind === 'done' ? test.result.capture_device : 'System default'}</option>
-        </select>
-      </Row>
-
-      <Row name="Speech model" hint="Larger is more accurate but slower">
-        <select disabled className="input-glass !h-[34px] !text-text-tertiary opacity-70">
-          <option>base.en (recommended)</option>
-        </select>
-      </Row>
-
-      <Row name="Appearance" hint="Light, dark, or follow system">
+      <Row name="Injection mode" hint="Clipboard-paste is the default; per-keystroke is a fallback for paste-blocking apps.">
         <Segmented
-          value={theme}
-          onChange={setTheme}
-          options={THEMES.map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))}
+          value={settings.injection_mode}
+          onChange={(v) => update({ injection_mode: v })}
+          options={[
+            { value: 'clipboard', label: 'Clipboard' },
+            { value: 'keystroke', label: 'Per-keystroke' },
+          ]}
         />
       </Row>
 
-      <Row name="Launch at login" hint="Murmr starts in the tray whenever you sign in">
-        <Toggle
-          on={autostartActive ?? false}
-          onChange={toggleAutostart}
-          disabled={autostartActive === null}
+      <SectionHeader>Logging</SectionHeader>
+      <Row name="Log level">
+        <NativeSelect
+          value={settings.log_level}
+          onChange={(v) => update({ log_level: String(v) })}
+          options={LOG_LEVELS}
         />
       </Row>
-
-      <Row name="Check for updates" hint={updaterHint(updater.state, pong?.version ?? '0.1.0')}>
-        <SecondaryButton
-          onClick={() =>
-            updater.state.kind === 'available'
-              ? updater.installNow()
-              : updater.checkNow()
-          }
-          disabled={updater.state.kind === 'checking' || updater.state.kind === 'downloading'}
-        >
-          {updater.state.kind === 'checking'
-            ? 'Checking…'
-            : updater.state.kind === 'downloading'
-              ? 'Downloading…'
-              : updater.state.kind === 'available'
-                ? 'Install now'
-                : 'Check now'}
+      <Row name="Open log file" hint="Murmr's debug log (tail this if something goes wrong)">
+        <SecondaryButton disabled>Open</SecondaryButton>
+      </Row>
+      <Row
+        name="Open transcribe perf log"
+        hint="One line per dictation: audio length, threads, full() time, total ms, real-time ratio"
+      >
+        <SecondaryButton onClick={() => openPerfLog().catch(() => {})}>
+          Open
         </SecondaryButton>
       </Row>
 
-      <Row name="Release notes" hint="See what's new in each Murmr version">
-        <SecondaryButton
-          onClick={() => window.dispatchEvent(new CustomEvent('murmr:open-release-notes'))}
-        >
-          What's new
+      <SectionHeader>Files</SectionHeader>
+      <Row name="App data folder" hint="Database, settings, models, logs">
+        <SecondaryButton onClick={() => openAppDataFolder().catch(() => {})}>
+          Open
         </SecondaryButton>
       </Row>
+      <Row name="Database">
+        <span className="text-[12px] text-text-tertiary tabular-nums max-w-[420px] block text-right truncate">
+          {paths.db_path}
+        </span>
+      </Row>
+      <Row name="Settings">
+        <span className="text-[12px] text-text-tertiary tabular-nums max-w-[420px] block text-right truncate">
+          {paths.settings_path}
+        </span>
+      </Row>
 
-      {/* ---------- Diagnostic dictation status (Phase 5 scaffolding; trims away later) ---------- */}
+      <SectionHeader>Reset</SectionHeader>
+      <Row
+        name="Re-run first-run wizard"
+        hint="Closes the main window and reopens the welcome / mic test / practice flow"
+      >
+        <SecondaryButton onClick={() => resetOnboarding().catch(() => {})}>
+          Re-run
+        </SecondaryButton>
+      </Row>
+      <Row name="Reset Murmr to defaults" hint="Wipes settings; transcriptions/dictionary stay unless you explicitly clear them">
+        <SecondaryButton disabled>Reset</SecondaryButton>
+      </Row>
+
+      {/* Diagnostics: moved here from General. */}
       <div>
-        <SectionHeader>Status &amp; diagnostics</SectionHeader>
+        <SectionHeader>Status & diagnostics</SectionHeader>
 
         <div className="glass px-5 py-4 mb-3">
           <div className="flex items-center gap-3">
@@ -281,40 +256,10 @@ export default function General() {
           Total transcriptions stored: <span className="tabular-nums">{count ?? '—'}</span>
         </p>
       </div>
+
+      <p className="text-[11px] text-text-quaternary mt-6">
+        <Pill kind="info">Note</Pill> Reset-to-defaults is still coming.
+      </p>
     </div>
   );
-}
-
-function updaterHint(
-  state: ReturnType<typeof useUpdater>['state'],
-  currentVersion: string,
-): string {
-  switch (state.kind) {
-    case 'idle':
-      return `You're on Murmr v${currentVersion}`;
-    case 'checking':
-      return 'Talking to the update server…';
-    case 'up-to-date':
-      return `You're on the latest (v${currentVersion}) — checked just now`;
-    case 'available':
-      return `v${state.version} is available`;
-    case 'downloading':
-      return state.total
-        ? `Downloaded ${formatBytes(state.downloaded)} of ${formatBytes(state.total)}`
-        : `Downloaded ${formatBytes(state.downloaded)}`;
-    case 'ready':
-      return 'Update installed — restarting Murmr…';
-    case 'check-failed':
-      // Routine: server unreachable, no internet, etc. Stay friendly —
-      // user can click Check now to retry.
-      return `Couldn't reach the update server. You're on v${currentVersion}.`;
-    case 'error':
-      return `Install failed: ${state.message}`;
-  }
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
