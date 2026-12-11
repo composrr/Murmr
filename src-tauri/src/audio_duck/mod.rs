@@ -12,10 +12,9 @@
 //!   the default render endpoint. This affects the master output mixer, so
 //!   it dims EVERY app's audio including our own start/stop chimes — but
 //!   we only dim by ~30% by default so the chimes still cut through.
-//! - macOS / Linux are no-ops for v1. macOS would use CoreAudio's
-//!   `AudioObjectSetPropertyData`; Linux varies by sound server (PulseAudio
-//!   has `pa_context_set_sink_volume_by_index`, PipeWire has its own API).
-//!   Punted until we have Mac users.
+//! - macOS lowers the default output device's volume through CoreAudio
+//!   (see `macos_impl.rs`); there is no public per-app volume API there.
+//! - Linux is a no-op (varies by sound server).
 //! - We capture the prior volume on first `duck()` and restore it on
 //!   `unduck()`. If `duck()` is called twice in a row (e.g. tap-to-toggle),
 //!   the second call is a no-op so we don't accidentally save the
@@ -25,6 +24,8 @@ use crate::perf_log;
 
 #[cfg(target_os = "windows")]
 mod windows_impl;
+#[cfg(target_os = "macos")]
+mod macos_impl;
 
 /// Lower the system master volume by `amount` (0.0–1.0). 0.3 means the
 /// volume is multiplied by 0.7 (a 30% reduction). 0.0 is a no-op.
@@ -38,7 +39,9 @@ pub fn duck(amount: f32) {
     }
     #[cfg(target_os = "windows")]
     windows_impl::duck(amount);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    macos_impl::duck(amount);
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         perf_log::append("[duck] no-op on this platform");
         let _ = amount;
@@ -51,4 +54,6 @@ pub fn unduck() {
     perf_log::append("[duck] unduck requested");
     #[cfg(target_os = "windows")]
     windows_impl::unduck();
+    #[cfg(target_os = "macos")]
+    macos_impl::unduck();
 }
