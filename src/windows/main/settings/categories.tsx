@@ -198,7 +198,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
   { name: 'Tap-vs-hold threshold', category: 'hotkeys', keywords: 'hold tap push to talk delay' },
   // Microphone
   { name: 'Input device', category: 'microphone', keywords: 'mic microphone interface' },
-  { name: 'Turn music down while you talk', category: 'microphone', keywords: 'duck ducking system audio volume lower quiet mute silent spotify percent' },
+  { name: 'Duck system audio', category: 'microphone', keywords: 'music volume lower quiet ducking' },
   { name: 'Test the mic', category: 'microphone', keywords: 'mic test try record' },
   // Overlay & sounds
   { name: 'Show waveform', category: 'overlay', keywords: 'hud overlay pill bars level' },

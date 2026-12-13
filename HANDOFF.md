@@ -17,7 +17,7 @@
 
 ## Log
 
-- 2026-12-12: Ducking slider (Settings › Microphone) renamed "Turn music down while you talk" and extended from 95% to 100%; default still 80%. On `main`, not released. 100% NOT TESTED ON MAC.
+- 2026-12-13: Undid the unreleased ducking slider change (up to 100%, new name). Jon: the existing "Duck system audio" slider (Settings › Microphone, up to 95%) is enough. `main` matches v0.1.83.
 - 2026-12-12: v0.1.83. Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). Confirmed working on Mason's Volt 176.
 - 2026-12-11: v0.1.82. Feedback form restyled to the approved canvas (composrr/Murmr#5).
 - 2026-12-11: v0.1.81 released with composrr/Murmr#2, #3 and #4. Account line moved to the very bottom of the sidebar.
