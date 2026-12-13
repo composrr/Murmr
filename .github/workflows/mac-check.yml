@@ -90,6 +90,14 @@ jobs:
         run: npm run tauri build -- --target aarch64-apple-darwin
         shell: bash
 
+      # Ducking taps need macOS 14.2 but Murmr supports 13.0: a strong link
+      # here would stop the app from launching at all on older Macs.
+      - name: Check the 14.2-only audio functions are weakly linked
+        run: |
+          nm -m src-tauri/target/aarch64-apple-darwin/release/murmr | grep -E "AudioHardware(Create|Destroy)ProcessTap|CATapDescription" | tee /tmp/murmr-tap-syms.txt
+          test "$(grep -c 'weak external _AudioHardware' /tmp/murmr-tap-syms.txt)" = 2
+        shell: bash
+
       # Engine (session A): smoke-test the built binary — load base.en (Metal
       # when the runner exposes a GPU, otherwise CPU), transcribe a `say`
       # clip, print backend + speed. Informational; never fails the check.

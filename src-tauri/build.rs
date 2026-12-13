@@ -1,6 +1,22 @@
 fn main() {
     link_clang_rt_on_macos();
+    build_duck_tap_on_macos();
     tauri_build::build()
+}
+
+/// Ducking for outputs without a volume control (see native/duck_tap.m).
+fn build_duck_tap_on_macos() {
+    println!("cargo:rerun-if-changed=native/duck_tap.m");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    cc::Build::new()
+        .file("native/duck_tap.m")
+        .flag("-fobjc-arc")
+        .flag("-Werror=unguarded-availability-new")
+        .compile("murmr_duck_tap");
+    println!("cargo:rustc-link-lib=framework=CoreAudio");
+    println!("cargo:rustc-link-lib=framework=Foundation");
 }
 
 /// ggml-metal's Objective-C uses `@available(macOS 14, *)` checks, which clang

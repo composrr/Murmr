@@ -17,6 +17,7 @@
 
 ## Log
 
+- 2026-12-12: Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). NOT TESTED ON MAC with a real interface.
 - 2026-12-11: v0.1.82. Feedback form restyled to the approved canvas (composrr/Murmr#5).
 - 2026-12-11: v0.1.81 released with composrr/Murmr#2, #3 and #4. Account line moved to the very bottom of the sidebar.
 - 2026-12-11: Accounts + sync built under the UI: `src-tauri/src/sync/` (Google PKCE sign-in, PostgREST client, background engine), `db/sync_store.rs` + schema v5 (merge rules, 13 tests), Insights read local + other devices. Server rules dry-run checked (LWW, earliest milestone, row security).

@@ -10,6 +10,11 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>Murmr listens to your microphone to transcribe your voice on-device. Audio never leaves your machine.</string>
 
+    <!-- Only asked for when the sound output has no volume control, so
+         ducking has to lower the music itself (native/duck_tap.m). -->
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Murmr turns your music down while you dictate. Your speakers don't have a volume control macOS can use, so Murmr needs this to lower the sound itself. Nothing is recorded or saved.</string>
+
     <key>NSAppleEventsUsageDescription</key>
     <string>Murmr needs to send keystrokes to the focused app so it can paste your transcribed text.</string>
 

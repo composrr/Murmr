@@ -14,6 +14,14 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+### Fixed
+
+- **Mac: music now gets quieter on audio interfaces too.** Some interfaces
+  (like the UA Volt) have no volume macOS can control, so Murmr couldn't turn
+  anything down. It now lowers the music itself while you dictate. The first
+  time, macOS asks to allow System Audio Recording; nothing is recorded or
+  saved. Needs macOS 14.2 or newer.
+
 ---
 
 ## v0.1.82 — A better feedback form
