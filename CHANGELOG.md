@@ -14,6 +14,12 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+### Improved
+
+- **Choose how quiet music gets while you talk, up to fully silent.** The
+  slider in Settings › Microphone is now called "Turn music down while you
+  talk" and goes to 100%. It still starts at 80%.
+
 ---
 
 ## v0.1.83 — Quieter music on audio interfaces

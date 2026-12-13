@@ -211,8 +211,8 @@ export interface Settings {
   launch_at_login: boolean;
   microphone_device: string | null;
   noise_suppression: boolean;
-  /** 0.0–1.0 — amount to dim system master volume while recording.
-   * 0 disables ducking. Default 0.3. */
+  /** 0.0–1.0 — how much quieter other apps get while recording.
+   * 0 disables ducking, 1 is silent. Default 0.8. */
   audio_duck_amount: number;
   tap_threshold_ms: number;
   /** rdev key name for the dictation hotkey (e.g. "ControlRight", "F8"). */

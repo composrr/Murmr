@@ -164,7 +164,7 @@ let settings: Settings = {
   launch_at_login: true,
   microphone_device: null,
   noise_suppression: true,
-  audio_duck_amount: 0.3,
+  audio_duck_amount: 0.8,
   tap_threshold_ms: 250,
   dictation_hotkey: 'ControlRight',
   repeat_hotkey: 'F9',

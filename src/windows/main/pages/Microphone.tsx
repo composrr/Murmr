@@ -103,6 +103,8 @@ export default function Microphone() {
     })),
   ];
 
+  const duckPercent = Math.round((settings?.audio_duck_amount ?? 0.8) * 100);
+
   return (
     <div className="max-w-[720px]">
       <CategoryHeader id="microphone" />
@@ -121,26 +123,30 @@ export default function Microphone() {
           or webrtc-ns. */}
 
       <Row
-        name="Duck system audio"
+        name="Turn music down while you talk"
         hint={
-          (settings?.audio_duck_amount ?? 0) === 0
-            ? 'Off — system volume stays at full while recording.'
-            : `Lowers the master output by ${Math.round(((settings?.audio_duck_amount ?? 0) * 100))}% during recording so background music gets out of the way.`
+          duckPercent === 0
+            ? 'Off. Other apps stay at full volume.'
+            : duckPercent === 100
+              ? 'Other apps go silent while you dictate.'
+              : `Other apps get ${duckPercent}% quieter while you dictate.`
         }
       >
         <div className="flex items-center gap-3 w-[260px]">
           <input
             type="range"
             min={0}
-            max={0.95}
-            step={0.05}
-            value={settings?.audio_duck_amount ?? 0.8}
-            onChange={(e) => update({ audio_duck_amount: parseFloat(e.target.value) })}
+            max={100}
+            step={5}
+            value={duckPercent}
+            onChange={(e) => update({ audio_duck_amount: Number(e.target.value) / 100 })}
+            aria-label="Turn music down while you talk"
+            aria-valuetext={duckPercent === 0 ? 'Off' : `${duckPercent}%`}
             disabled={!settings}
             className="flex-1 glass-range"
           />
           <span className="text-[12px] text-text-tertiary tabular-nums w-[44px] text-right">
-            {((settings?.audio_duck_amount ?? 0.8) * 100).toFixed(0)}%
+            {duckPercent === 0 ? 'Off' : `${duckPercent}%`}
           </span>
         </div>
       </Row>
