@@ -2,7 +2,7 @@
 
 ## Now
 
-- Latest release: v0.1.82 (final feedback form), right after v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
+- Latest release: v0.1.83 (Mac: ducking on outputs with no volume control; waiting for Mason to confirm on his Volt 176), 2026-12-12. Before it: v0.1.82 (final feedback form), v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
 - Feedback form has its final look (Jon approved https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t on 2026-12-11) (composrr/Murmr#5, in v0.1.82). Front end only; NOT TESTED ON MAC.
 - Google sign-in + sync (composrr/Murmr#4, merged). Engine, local storage, server and tests are built; the UI is Settings › Account (`src/windows/main/settings/Account.tsx`), laid out from the canvas https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt. Sidebar corner line + popover (very bottom, under the version number): `src/windows/main/account/AccountCorner.tsx`. Not built from the canvas yet: the onboarding step, the device names on the Sync row, and a switch to turn settings sync off (settings always sync).
   - Server: draper-home, schema `murmr` (`supabase/migrations/20261211_murmr_sync.sql`, applied). Redirects 127.0.0.1:53682-53684 added to the allow list.
@@ -17,7 +17,7 @@
 
 ## Log
 
-- 2026-12-12: Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). NOT TESTED ON MAC with a real interface.
+- 2026-12-12: v0.1.83. Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). NOT TESTED ON MAC with a real interface.
 - 2026-12-11: v0.1.82. Feedback form restyled to the approved canvas (composrr/Murmr#5).
 - 2026-12-11: v0.1.81 released with composrr/Murmr#2, #3 and #4. Account line moved to the very bottom of the sidebar.
 - 2026-12-11: Accounts + sync built under the UI: `src-tauri/src/sync/` (Google PKCE sign-in, PostgREST client, background engine), `db/sync_store.rs` + schema v5 (merge rules, 13 tests), Insights read local + other devices. Server rules dry-run checked (LWW, earliest milestone, row security).

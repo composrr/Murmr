@@ -14,6 +14,10 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.83 — Quieter music on audio interfaces
+
 ### Fixed
 
 - **Mac: music now gets quieter on audio interfaces too.** Some interfaces
