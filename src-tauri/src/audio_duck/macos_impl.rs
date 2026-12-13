@@ -15,8 +15,10 @@
 //!   2. the main-element volume scalar (`volm`, element 0);
 //!   3. each of the preferred stereo channels' volume scalars.
 //!   A device with none of these settable has no software volume at all
-//!   (macOS greys out its slider and the volume keys do nothing). We can't
-//!   duck it either; we log that and leave it alone.
+//!   (macOS greys out its slider and the volume keys do nothing), like many
+//!   USB audio interfaces. For those we lower the sound itself with a
+//!   process tap (macOS 14.2+, needs the System Audio Recording permission):
+//!   see `native/duck_tap.m`.
 //!
 //! State:
 //!   On `duck()` we save the device id plus, per control, the original value
@@ -73,6 +75,24 @@ extern "C" {
         data_size: u32,
         data: *const c_void,
     ) -> OSStatus;
+}
+
+// native/duck_tap.m
+extern "C" {
+    fn murmr_duck_tap_start(gain: f32) -> bool;
+    fn murmr_duck_tap_stop();
+}
+
+/// Called by native/duck_tap.m to write to perf.log.
+#[no_mangle]
+extern "C" fn murmr_duck_tap_log(line: *const std::ffi::c_char) {
+    if line.is_null() {
+        return;
+    }
+    let line = unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy();
+    let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        perf_log::append(&format!("[duck] mac tap: {line}"));
+    }));
 }
 
 const fn fourcc(s: &[u8; 4]) -> u32 {
@@ -253,9 +273,10 @@ fn duck_inner(amount: f32) {
     let name = device_name(dev);
     let (ctls, kind) = volume_controls(dev);
     if ctls.is_empty() {
+        let ok = unsafe { murmr_duck_tap_start(1.0 - amount) };
         perf_log::append(&format!(
-            "[duck] mac: output \"{name}\" has no software volume control \
-             (macOS volume keys can't change it either); not ducking"
+            "[duck] mac: output \"{name}\" has no software volume control; {}",
+            if ok { "using a tap" } else { "not ducking (needs macOS 14.2)" }
         ));
         return;
     }
@@ -293,6 +314,8 @@ fn duck_inner(amount: f32) {
 }
 
 fn unduck_inner() {
+    // No-op unless a tap is running.
+    unsafe { murmr_duck_tap_stop() };
     let Some(saved) = SAVED.lock().take() else {
         return;
     };
