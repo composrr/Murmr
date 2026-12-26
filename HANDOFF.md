@@ -12,7 +12,7 @@
   - NOT TESTED ON MAC: keychain save of the sign-in token, the browser hand-back to 127.0.0.1, device name via `scutil`.
   - Feedback ↔ account: signed in, the feedback form starts with the account email, and the app adds the sign-in token at send time (never saved in the offline queue). The server function checks the token with Supabase Auth and stores `user_id`; the issue says "Account: signed in". Deployed 2026-12-11 (v4, verify_jwt stays OFF: the deploy tool turns it on, so set it back after every deploy).
   - Local Windows builds: Vulkan SDK is now installed on the PC; use a short target folder (`CARGO_TARGET_DIR=C:\Users\jondr\.mt`) or whisper's Vulkan shader build fails on long worktree paths.
-- iPhone app dropped 2026-12-10: `composrr/murmr-ios` archived, removed from sync and Mac build lists.
+- iPhone app is back on since 2026-12-26 (dropped 2026-12-10): the keyboard now dictates without opening the app. See `composrr/murmr-ios` HANDOFF.md.
 - NOT TESTED ON MAC: v0.1.80 ducking compiled on the Mac but nobody has heard it work yet. Check `[duck] mac:` lines in perf.log (should say which device and the volume before/after). Mason (UAD Volt 176 interface) reported the bug.
 
 ## Log
