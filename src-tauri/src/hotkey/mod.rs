@@ -598,7 +598,7 @@ fn key_handler(
     tx: Sender<HotkeyEvent>,
     cfg_for_cb: Arc<RwLock<HotkeyConfig>>,
     mods_for_cb: ModifierState,
-) -> impl FnMut(Event) -> Option<Event> + 'static {
+) -> impl Fn(Event) -> Option<Event> + 'static {
     let pending = Arc::new(Mutex::new(PendingPress::default()));
     let pending_for_cb = pending.clone();
     let tx_for_cb = tx.clone();
@@ -621,7 +621,7 @@ fn key_handler(
     let chord_held = Arc::new(AtomicBool::new(false));
     let chord_held_for_cb = chord_held.clone();
     // Last press (or auto-repeat) of a held, non-modifier dictation key.
-    let mut dictation_held: Option<Instant> = None;
+    let dictation_held: Mutex<Option<Instant>> = Mutex::new(None);
 
     move |event: Event| -> Option<Event> {
         // One-shot sanity log so we can tell from perf.log whether
@@ -679,12 +679,12 @@ fn key_handler(
                 // press. Those are not new presses: letting them through
                 // would stop and restart the recording during push-to-talk.
                 // Modifiers never get here, their repeats don't match.
-                if !dict_main_is_modifier
-                    && k == cfg.dictation.key
-                    && dictation_held.is_some_and(|t| event_at.duration_since(t) < REPEAT_GAP)
-                {
-                    dictation_held = Some(event_at);
-                    return None;
+                if !dict_main_is_modifier && k == cfg.dictation.key {
+                    let mut held = dictation_held.lock();
+                    if held.is_some_and(|t| event_at.duration_since(t) < REPEAT_GAP) {
+                        *held = Some(event_at);
+                        return None;
+                    }
                 }
 
                 // If a bare-modifier dictation press is currently
@@ -788,7 +788,7 @@ fn key_handler(
                             });
                         (None, false)
                     } else {
-                        dictation_held = Some(event_at);
+                        *dictation_held.lock() = Some(event_at);
                         (
                             Some(HotkeyEvent::DictationDown { pressed_at: Instant::now() }),
                             true,
@@ -911,7 +911,7 @@ fn key_handler(
                         // Eat the release only if we ate the press. A press
                         // that went to a fullscreen game must get its
                         // release too, or the game sees the key stuck down.
-                        dictation_held = None;
+                        *dictation_held.lock() = None;
                         (
                             Some(HotkeyEvent::DictationUp { released_at: event_at }),
                             press_was_suppressed,
@@ -978,11 +978,11 @@ mod key_tests {
     use crossbeam_channel::{unbounded, Receiver};
 
     /// The real handler, fed by hand instead of by the OS hook.
-    fn handler(dictation: &str) -> (impl FnMut(EventType) -> bool, Receiver<HotkeyEvent>) {
+    fn handler(dictation: &str) -> (impl Fn(EventType) -> bool, Receiver<HotkeyEvent>) {
         set_pause_during_fullscreen(false);
         let (tx, rx) = unbounded();
         let cfg = Arc::new(RwLock::new(config_from_strings(dictation, "", "", "Escape")));
-        let mut handle = key_handler(tx, cfg, ModifierState::default());
+        let handle = key_handler(tx, cfg, ModifierState::default());
         let feed = move |event_type| {
             let time = std::time::SystemTime::now();
             // true = the focused app still sees the key
@@ -1021,7 +1021,7 @@ mod key_tests {
 
     #[test]
     fn f14_tap_is_one_press_and_one_release_and_the_app_never_sees_it() {
-        let (mut feed, rx) = handler("F14");
+        let (feed, rx) = handler("F14");
         for _ in 0..2 {
             assert!(!feed(KeyPress(Key::F14)));
             assert!(!feed(KeyRelease(Key::F14)));
@@ -1031,7 +1031,7 @@ mod key_tests {
 
     #[test]
     fn holding_f14_is_one_press_even_when_the_os_repeats_it() {
-        let (mut feed, rx) = handler("F14");
+        let (feed, rx) = handler("F14");
         for _ in 0..30 {
             assert!(!feed(KeyPress(Key::F14)));
         }
@@ -1045,7 +1045,7 @@ mod key_tests {
 
     #[test]
     fn other_function_keys_pass_through() {
-        let (mut feed, rx) = handler("F14");
+        let (feed, rx) = handler("F14");
         for k in [Key::F13, Key::F15, Key::F8, Key::ControlRight] {
             assert!(feed(KeyPress(k)));
             assert!(feed(KeyRelease(k)));
@@ -1056,14 +1056,14 @@ mod key_tests {
     #[test]
     fn a_release_is_only_eaten_if_its_press_was() {
         // Plain F14 while the hotkey is Ctrl+F14: the app gets both halves.
-        let (mut feed, _rx) = handler("Ctrl+F14");
+        let (feed, _rx) = handler("Ctrl+F14");
         assert!(feed(KeyPress(Key::F14)));
         assert!(feed(KeyRelease(Key::F14)));
     }
 
     #[test]
     fn right_ctrl_still_works_as_before() {
-        let (mut feed, rx) = handler("ControlRight");
+        let (feed, rx) = handler("ControlRight");
         // Quick tap; modifiers always reach the app.
         assert!(feed(KeyPress(Key::ControlRight)));
         assert!(feed(KeyRelease(Key::ControlRight)));
