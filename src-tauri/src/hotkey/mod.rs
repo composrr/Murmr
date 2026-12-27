@@ -31,6 +31,12 @@ pub mod selftest_macos;
 /// the start of the recording.
 const BARE_MODIFIER_COMMIT_DELAY: Duration = Duration::from_millis(80);
 
+/// A second press of the dictation key within this time, with no release in
+/// between, is the OS repeating a held key. Longer than the slowest repeat
+/// delay (about 1 s on Windows, 2 s on macOS), short enough that a release
+/// lost to a game doesn't block the key for long.
+const REPEAT_GAP: Duration = Duration::from_millis(2100);
+
 // ---------------------------------------------------------------------------
 // Chord type — modifiers + main key
 // ---------------------------------------------------------------------------
@@ -320,6 +326,20 @@ fn parse_key(name: &str) -> Option<Key> {
         "F10" => Some(Key::F10),
         "F11" => Some(Key::F11),
         "F12" => Some(Key::F12),
+        // Not on most keyboards, but mouse software and macro pads send them.
+        // macOS only has F13-F20.
+        "F13" => Some(Key::F13),
+        "F14" => Some(Key::F14),
+        "F15" => Some(Key::F15),
+        "F16" => Some(Key::F16),
+        "F17" => Some(Key::F17),
+        "F18" => Some(Key::F18),
+        "F19" => Some(Key::F19),
+        "F20" => Some(Key::F20),
+        "F21" => Some(Key::F21),
+        "F22" => Some(Key::F22),
+        "F23" => Some(Key::F23),
+        "F24" => Some(Key::F24),
         // Digits
         "Num0" => Some(Key::Num0),
         "Num1" => Some(Key::Num1),
@@ -552,8 +572,33 @@ pub fn spawn(tx: Sender<HotkeyEvent>, initial_config: HotkeyConfig) {
 
     let modifiers = ModifierState::default();
     let _ = GLOBAL_MODIFIERS.set(modifiers.clone());
-    let mods_for_cb = modifiers.clone();
-    let cfg_for_cb = config_handle();
+    let handler = key_handler(tx, config_handle(), modifiers);
+
+    std::thread::Builder::new()
+        .name("murmr-hotkey".into())
+        .spawn(move || {
+            let result = grab(handler);
+            if let Err(e) = result {
+                eprintln!("[hotkey] rdev grab error: {e:?}");
+                crate::perf_log::append(&format!("[hotkey] rdev grab returned error: {e:?}"));
+            }
+            // The grab loop only exits when the OS uninstalls our hook
+            // (extremely rare during normal operation) or rdev errors.
+            // Either way, log it — hotkeys will silently stop working
+            // afterwards, which would otherwise be very confusing.
+            crate::perf_log::append("[hotkey] grab() returned — keyboard hook is no longer active");
+        })
+        .expect("failed to spawn hotkey thread");
+}
+
+/// Decides what every keyboard event does: which hotkey it triggers, and
+/// whether the focused app still gets to see it (`None` = eaten). Kept apart
+/// from the OS hook so the tests can feed it events.
+fn key_handler(
+    tx: Sender<HotkeyEvent>,
+    cfg_for_cb: Arc<RwLock<HotkeyConfig>>,
+    mods_for_cb: ModifierState,
+) -> impl FnMut(Event) -> Option<Event> + 'static {
     let pending = Arc::new(Mutex::new(PendingPress::default()));
     let pending_for_cb = pending.clone();
     let tx_for_cb = tx.clone();
@@ -575,334 +620,339 @@ pub fn spawn(tx: Sender<HotkeyEvent>, initial_config: HotkeyConfig) {
     // single-key / modifier+non-modifier chords this stays unused.
     let chord_held = Arc::new(AtomicBool::new(false));
     let chord_held_for_cb = chord_held.clone();
+    // Last press (or auto-repeat) of a held, non-modifier dictation key.
+    let mut dictation_held: Option<Instant> = None;
 
-    std::thread::Builder::new()
-        .name("murmr-hotkey".into())
-        .spawn(move || {
-            let result = grab(move |event: Event| -> Option<Event> {
-                // One-shot sanity log so we can tell from perf.log whether
-                // the OS hook is actually delivering events (if this never
-                // fires, another app's hook may have refused us, or we're
-                // running on a session without keyboard access — RDP idle,
-                // locked workstation, etc).
-                if !first_event_for_cb.swap(true, Ordering::Relaxed) {
-                    crate::perf_log::append(
-                        "[hotkey] first keyboard event received — hook is live",
-                    );
+    move |event: Event| -> Option<Event> {
+        // One-shot sanity log so we can tell from perf.log whether
+        // the OS hook is actually delivering events (if this never
+        // fires, another app's hook may have refused us, or we're
+        // running on a session without keyboard access — RDP idle,
+        // locked workstation, etc).
+        if !first_event_for_cb.swap(true, Ordering::Relaxed) {
+            crate::perf_log::append(
+                "[hotkey] first keyboard event received — hook is live",
+            );
+        }
+        // When this key event happened. Release events carry it so
+        // tap-vs-hold timing isn't skewed by controller backlog.
+        let event_at = Instant::now();
+        let cfg = *cfg_for_cb.read();
+        let dict_main_is_modifier = chord_main_key_is_modifier(&cfg.dictation);
+        let dict_is_multi_mod = chord_is_multi_modifier(&cfg.dictation);
+
+        // Snapshot modifier state PRIOR to applying this event so
+        // chords with bare-modifier main keys (e.g. main = ControlRight,
+        // expected modifiers = Ctrl) don't self-trigger when the user
+        // presses ControlRight (which IS a Ctrl press but we want to
+        // see "modifiers held BEFORE this press" for the match).
+        let prior_mods = mods_for_cb.snapshot();
+        mods_for_cb.apply(&event.event_type);
+
+        // For multi-modifier dictation chords, compute the held/
+        // released TRANSITION on every event so the chord matches
+        // order-independently (Ctrl-then-Win works the same as
+        // Win-then-Ctrl). For other chord shapes (bare modifier,
+        // modifier+non-modifier) we use the original press-time
+        // match logic below.
+        let (dict_chord_just_held, dict_chord_just_released) = if dict_is_multi_mod {
+            let now_held = chord_modifier_state_satisfied(
+                &cfg.dictation,
+                &mods_for_cb.snapshot(),
+            );
+            let was_held = chord_held_for_cb.swap(now_held, Ordering::Relaxed);
+            (!was_held && now_held, was_held && !now_held)
+        } else {
+            (false, false)
+        };
+
+        // Helper: does this event press the chord's main key with
+        // EXACTLY the right modifiers held? (Order-DEPENDENT — used
+        // for chords that aren't multi-modifier.)
+        let matches_chord = |chord: &Chord, k: Key| -> bool {
+            k == chord.key && prior_mods == chord.modifiers
+        };
+
+        let (msg, suppress) = match event.event_type {
+            EventType::KeyPress(k) => {
+                // Holding a normal key (F8, F14) makes the OS repeat its
+                // press. Those are not new presses: letting them through
+                // would stop and restart the recording during push-to-talk.
+                // Modifiers never get here, their repeats don't match.
+                if !dict_main_is_modifier
+                    && k == cfg.dictation.key
+                    && dictation_held.is_some_and(|t| event_at.duration_since(t) < REPEAT_GAP)
+                {
+                    dictation_held = Some(event_at);
+                    return None;
                 }
-                // When this key event happened. Release events carry it so
-                // tap-vs-hold timing isn't skewed by controller backlog.
-                let event_at = Instant::now();
-                let cfg = *cfg_for_cb.read();
-                let dict_main_is_modifier = chord_main_key_is_modifier(&cfg.dictation);
-                let dict_is_multi_mod = chord_is_multi_modifier(&cfg.dictation);
 
-                // Snapshot modifier state PRIOR to applying this event so
-                // chords with bare-modifier main keys (e.g. main = ControlRight,
-                // expected modifiers = Ctrl) don't self-trigger when the user
-                // presses ControlRight (which IS a Ctrl press but we want to
-                // see "modifiers held BEFORE this press" for the match).
-                let prior_mods = mods_for_cb.snapshot();
-                mods_for_cb.apply(&event.event_type);
+                // If a bare-modifier dictation press is currently
+                // pending (not yet committed) and this is some OTHER
+                // non-modifier key, the user is doing a combo.
+                // Cancel the pending press so DictationDown never
+                // fires. (Modifier-on-modifier presses don't count
+                // — pressing Shift while holding Ctrl is fine.)
+                if dict_main_is_modifier
+                    && k != cfg.dictation.key
+                    && !is_modifier_key(k)
+                {
+                    let mut pp = pending_for_cb.lock();
+                    if pp.pressed_at.is_some() && !pp.committed {
+                        pp.pressed_at = None;
+                    }
+                }
 
-                // For multi-modifier dictation chords, compute the held/
-                // released TRANSITION on every event so the chord matches
-                // order-independently (Ctrl-then-Win works the same as
-                // Win-then-Ctrl). For other chord shapes (bare modifier,
-                // modifier+non-modifier) we use the original press-time
-                // match logic below.
-                let (dict_chord_just_held, dict_chord_just_released) = if dict_is_multi_mod {
-                    let now_held = chord_modifier_state_satisfied(
-                        &cfg.dictation,
-                        &mods_for_cb.snapshot(),
-                    );
-                    let was_held = chord_held_for_cb.swap(now_held, Ordering::Relaxed);
-                    (!was_held && now_held, was_held && !now_held)
+                // Was the dictation chord triggered by THIS event?
+                //   - multi-modifier chords: chord just became fully held
+                //     (regardless of press order)
+                //   - everything else: exact main-key press with the
+                //     required modifiers already held (existing logic)
+                let dict_pressed = if dict_is_multi_mod {
+                    dict_chord_just_held
                 } else {
-                    (false, false)
+                    matches_chord(&cfg.dictation, k)
                 };
 
-                // Helper: does this event press the chord's main key with
-                // EXACTLY the right modifiers held? (Order-DEPENDENT — used
-                // for chords that aren't multi-modifier.)
-                let matches_chord = |chord: &Chord, k: Key| -> bool {
-                    k == chord.key && prior_mods == chord.modifiers
-                };
+                // Fullscreen gate: when enabled (default), pass
+                // dictation-chord presses through to the OS while
+                // a fullscreen app is focused. Prevents the stuck-
+                // state bug from fullscreen games eating the key
+                // release, accidental in-game triggers, and the
+                // worst-case anti-cheat optics of Murmr's hotkey
+                // firing inside a competitive game. The hook
+                // itself stays installed — alt-tab and dictation
+                // resumes instantly.
+                if dict_pressed
+                    && pause_during_fullscreen_enabled()
+                    && crate::focus::is_foreground_fullscreen()
+                {
+                    crate::perf_log::append(
+                        "[hotkey] dictation press suppressed — fullscreen app focused (pause_during_fullscreen=true)",
+                    );
+                    return Some(event);
+                }
 
-                let (msg, suppress) = match event.event_type {
-                    EventType::KeyPress(k) => {
-                        // If a bare-modifier dictation press is currently
-                        // pending (not yet committed) and this is some OTHER
-                        // non-modifier key, the user is doing a combo.
-                        // Cancel the pending press so DictationDown never
-                        // fires. (Modifier-on-modifier presses don't count
-                        // — pressing Shift while holding Ctrl is fine.)
-                        if dict_main_is_modifier
-                            && k != cfg.dictation.key
-                            && !is_modifier_key(k)
+                if dict_pressed {
+                    if dict_main_is_modifier {
+                        // Defer the commit. Spawn a one-shot timer
+                        // that fires DictationDown after the delay
+                        // IF the press is still pending (i.e.
+                        // hasn't been cancelled by a combo or by
+                        // an early release). Pass the modifier
+                        // through so the focused app sees it.
+                        //
+                        // We capture press_at NOW (the actual
+                        // user-perceived press time) and forward
+                        // it on the eventual DictationDown so the
+                        // controller's tap-vs-hold threshold is
+                        // measured against the real press, not the
+                        // delayed-commit moment.
+                        let press_at = Instant::now();
                         {
                             let mut pp = pending_for_cb.lock();
-                            if pp.pressed_at.is_some() && !pp.committed {
-                                pp.pressed_at = None;
-                            }
+                            pp.pressed_at = Some(press_at);
+                            pp.committed = false;
                         }
-
-                        // Was the dictation chord triggered by THIS event?
-                        //   - multi-modifier chords: chord just became fully held
-                        //     (regardless of press order)
-                        //   - everything else: exact main-key press with the
-                        //     required modifiers already held (existing logic)
-                        let dict_pressed = if dict_is_multi_mod {
-                            dict_chord_just_held
-                        } else {
-                            matches_chord(&cfg.dictation, k)
-                        };
-
-                        // Fullscreen gate: when enabled (default), pass
-                        // dictation-chord presses through to the OS while
-                        // a fullscreen app is focused. Prevents the stuck-
-                        // state bug from fullscreen games eating the key
-                        // release, accidental in-game triggers, and the
-                        // worst-case anti-cheat optics of Murmr's hotkey
-                        // firing inside a competitive game. The hook
-                        // itself stays installed — alt-tab and dictation
-                        // resumes instantly.
-                        if dict_pressed
-                            && pause_during_fullscreen_enabled()
-                            && crate::focus::is_foreground_fullscreen()
-                        {
-                            crate::perf_log::append(
-                                "[hotkey] dictation press suppressed — fullscreen app focused (pause_during_fullscreen=true)",
-                            );
-                            return Some(event);
-                        }
-
-                        if dict_pressed {
-                            if dict_main_is_modifier {
-                                // Defer the commit. Spawn a one-shot timer
-                                // that fires DictationDown after the delay
-                                // IF the press is still pending (i.e.
-                                // hasn't been cancelled by a combo or by
-                                // an early release). Pass the modifier
-                                // through so the focused app sees it.
-                                //
-                                // We capture press_at NOW (the actual
-                                // user-perceived press time) and forward
-                                // it on the eventual DictationDown so the
-                                // controller's tap-vs-hold threshold is
-                                // measured against the real press, not the
-                                // delayed-commit moment.
-                                let press_at = Instant::now();
-                                {
-                                    let mut pp = pending_for_cb.lock();
-                                    pp.pressed_at = Some(press_at);
-                                    pp.committed = false;
-                                }
-                                let pp_for_thread = pending_for_cb.clone();
-                                let tx_for_thread = tx_for_cb.clone();
-                                let _ = std::thread::Builder::new()
-                                    .name("murmr-hotkey-defer".into())
-                                    .spawn(move || {
-                                        std::thread::sleep(BARE_MODIFIER_COMMIT_DELAY);
-                                        let mut pp = pp_for_thread.lock();
-                                        // `pressed_at` is our unique ID:
-                                        // if a newer press has overwritten
-                                        // it, OR the press got cancelled
-                                        // (cleared to None), or the main
-                                        // thread already committed, this
-                                        // timer is stale.
-                                        if pp.pressed_at == Some(press_at) && !pp.committed {
-                                            pp.committed = true;
-                                            // Send BEFORE releasing the lock. If we
-                                            // dropped it first, a release landing in
-                                            // that gap would see `committed`, send
-                                            // DictationUp, and reach the controller
-                                            // ahead of this DictationDown — leaving
-                                            // a recording stuck open. The channel is
-                                            // unbounded, so this never blocks.
-                                            let _ = tx_for_thread.send(
-                                                HotkeyEvent::DictationDown { pressed_at: press_at },
-                                            );
-                                            drop(pp);
-                                        } else {
-                                            crate::perf_log::append(
-                                                "[hotkey] bare-modifier dictation cancelled before commit (combo or early release)",
-                                            );
-                                        }
-                                    });
-                                (None, false)
-                            } else {
-                                (
-                                    Some(HotkeyEvent::DictationDown { pressed_at: Instant::now() }),
-                                    true,
-                                )
-                            }
-                        } else if cfg
-                            .repeat
-                            .as_ref()
-                            .map(|c| matches_chord(c, k))
-                            .unwrap_or(false)
-                        {
-                            (Some(HotkeyEvent::RepeatLast), true)
-                        } else if cfg
-                            .edit_last
-                            .as_ref()
-                            .map(|c| matches_chord(c, k))
-                            .unwrap_or(false)
-                        {
-                            (Some(HotkeyEvent::EditLast), true)
-                        } else if cfg
-                            .command
-                            .as_ref()
-                            .map(|c| matches_chord(c, k))
-                            .unwrap_or(false)
-                        {
-                            // Command mode: consumed like re-paste/edit-last;
-                            // the matching release becomes CommandUp below.
-                            // OS auto-repeat while held (push-to-talk) sends
-                            // more presses of a key we already ate: ignore
-                            // them, or the controller would see a second tap.
-                            if suppressed_for_cb.lock().contains(&k) {
-                                (None, true)
-                            } else {
-                                (
-                                    Some(HotkeyEvent::CommandDown { pressed_at: Instant::now() }),
-                                    true,
-                                )
-                            }
-                        } else if matches_chord(&cfg.cancel, k) {
-                            // Cancel key (default Escape) — only suppress
-                            // and fire EscDown when there's an actual
-                            // recording to cancel. Otherwise Escape just
-                            // passes through to the focused app so menus,
-                            // dialogs, and modals still dismiss normally.
-                            if is_recording_active() {
-                                (Some(HotkeyEvent::EscDown), true)
-                            } else {
-                                (None, false)
-                            }
-                        } else {
-                            (None, false)
-                        }
-                    }
-                    EventType::KeyRelease(k) => {
-                        // Consume this key from the suppressed-press set (if
-                        // present) up front — its value tells us whether we
-                        // ate the matching press and therefore must eat the
-                        // release too, keeping key-down/up paired.
-                        let press_was_suppressed = suppressed_for_cb.lock().remove(&k);
-
-                        // For multi-mod dictation chords: the release event
-                        // is "any required modifier no longer held."
-                        // dict_chord_just_released captured the transition
-                        // above (true on the event that brought chord_held
-                        // from true to false). For everything else, the
-                        // release event is "the chord's main key was
-                        // released."
-                        let dict_released = if dict_is_multi_mod {
-                            dict_chord_just_released
-                        } else {
-                            k == cfg.dictation.key
-                        };
-
-                        if dict_released {
-                            if dict_main_is_modifier {
-                                // Bare-modifier OR multi-modifier release.
-                                //
-                                // Three cases, distinguished by the pending
-                                // state:
-                                //   1. Already committed (held past the ~80ms
-                                //      commit delay) → fire DictationUp; the
-                                //      controller decides tap-vs-hold.
-                                //   2. Still pending, not yet committed → a
-                                //      CLEAN QUICK TAP released before the
-                                //      commit delay with no combo key in
-                                //      between. This used to be dropped
-                                //      entirely, so a fast tap did nothing and
-                                //      the user had to hold the key a beat for
-                                //      it to register. Instead, emit the
-                                //      deferred DictationDown now with the REAL
-                                //      press time, then the DictationUp below —
-                                //      the controller sees a short press and
-                                //      toggles recording on.
-                                //   3. Pending already cleared → a combo
-                                //      (Ctrl+V etc.) cancelled it; fire nothing.
-                                let (was_committed, tap_press_at) = {
-                                    let mut pp = pending_for_cb.lock();
-                                    let committed = pp.committed;
-                                    // Only treat as a tap if the press is still
-                                    // live (not cancelled by a combo).
-                                    let tap_at = if committed { None } else { pp.pressed_at };
-                                    pp.pressed_at = None;
-                                    pp.committed = false;
-                                    (committed, tap_at)
-                                };
-                                if was_committed {
-                                    (Some(HotkeyEvent::DictationUp { released_at: event_at }), false)
-                                } else if let Some(press_at) = tap_press_at {
-                                    // Ordered send: DictationDown enqueues here,
-                                    // the returned DictationUp lands on the same
-                                    // channel immediately after.
-                                    let _ = tx_for_cb.send(HotkeyEvent::DictationDown {
-                                        pressed_at: press_at,
-                                    });
-                                    (Some(HotkeyEvent::DictationUp { released_at: event_at }), false)
+                        let pp_for_thread = pending_for_cb.clone();
+                        let tx_for_thread = tx_for_cb.clone();
+                        let _ = std::thread::Builder::new()
+                            .name("murmr-hotkey-defer".into())
+                            .spawn(move || {
+                                std::thread::sleep(BARE_MODIFIER_COMMIT_DELAY);
+                                let mut pp = pp_for_thread.lock();
+                                // `pressed_at` is our unique ID:
+                                // if a newer press has overwritten
+                                // it, OR the press got cancelled
+                                // (cleared to None), or the main
+                                // thread already committed, this
+                                // timer is stale.
+                                if pp.pressed_at == Some(press_at) && !pp.committed {
+                                    pp.committed = true;
+                                    // Send BEFORE releasing the lock. If we
+                                    // dropped it first, a release landing in
+                                    // that gap would see `committed`, send
+                                    // DictationUp, and reach the controller
+                                    // ahead of this DictationDown — leaving
+                                    // a recording stuck open. The channel is
+                                    // unbounded, so this never blocks.
+                                    let _ = tx_for_thread.send(
+                                        HotkeyEvent::DictationDown { pressed_at: press_at },
+                                    );
+                                    drop(pp);
                                 } else {
-                                    (None, false)
+                                    crate::perf_log::append(
+                                        "[hotkey] bare-modifier dictation cancelled before commit (combo or early release)",
+                                    );
                                 }
-                            } else {
-                                // Mirror the press-side suppression for the
-                                // dictation key release (so push-to-talk's
-                                // release closes the recording cleanly).
-                                (Some(HotkeyEvent::DictationUp { released_at: event_at }), true)
-                            }
-                        } else if press_was_suppressed {
-                            // We consumed this key's press as a hotkey
-                            // (repeat / cancel-while-recording). Consume its
-                            // release too so the focused app never sees a
-                            // dangling key-up. Crucially this is keyed to
-                            // THIS key's actual suppressed press — so a key
-                            // whose press passed through (e.g. plain Ctrl+V
-                            // when repeat is Ctrl+Shift+V) also has its
-                            // release pass through.
-                            if cfg.command.map(|c| c.key == k).unwrap_or(false) {
-                                (Some(HotkeyEvent::CommandUp { released_at: event_at }), true)
-                            } else {
-                                (None, true)
-                            }
-                        } else {
-                            (None, false)
-                        }
+                            });
+                        (None, false)
+                    } else {
+                        dictation_held = Some(event_at);
+                        (
+                            Some(HotkeyEvent::DictationDown { pressed_at: Instant::now() }),
+                            true,
+                        )
                     }
-                    _ => (None, false),
+                } else if cfg
+                    .repeat
+                    .as_ref()
+                    .map(|c| matches_chord(c, k))
+                    .unwrap_or(false)
+                {
+                    (Some(HotkeyEvent::RepeatLast), true)
+                } else if cfg
+                    .edit_last
+                    .as_ref()
+                    .map(|c| matches_chord(c, k))
+                    .unwrap_or(false)
+                {
+                    (Some(HotkeyEvent::EditLast), true)
+                } else if cfg
+                    .command
+                    .as_ref()
+                    .map(|c| matches_chord(c, k))
+                    .unwrap_or(false)
+                {
+                    // Command mode: consumed like re-paste/edit-last;
+                    // the matching release becomes CommandUp below.
+                    // OS auto-repeat while held (push-to-talk) sends
+                    // more presses of a key we already ate: ignore
+                    // them, or the controller would see a second tap.
+                    if suppressed_for_cb.lock().contains(&k) {
+                        (None, true)
+                    } else {
+                        (
+                            Some(HotkeyEvent::CommandDown { pressed_at: Instant::now() }),
+                            true,
+                        )
+                    }
+                } else if matches_chord(&cfg.cancel, k) {
+                    // Cancel key (default Escape) — only suppress
+                    // and fire EscDown when there's an actual
+                    // recording to cancel. Otherwise Escape just
+                    // passes through to the focused app so menus,
+                    // dialogs, and modals still dismiss normally.
+                    if is_recording_active() {
+                        (Some(HotkeyEvent::EscDown), true)
+                    } else {
+                        (None, false)
+                    }
+                } else {
+                    (None, false)
+                }
+            }
+            EventType::KeyRelease(k) => {
+                // Consume this key from the suppressed-press set (if
+                // present) up front — its value tells us whether we
+                // ate the matching press and therefore must eat the
+                // release too, keeping key-down/up paired.
+                let press_was_suppressed = suppressed_for_cb.lock().remove(&k);
+
+                // For multi-mod dictation chords: the release event
+                // is "any required modifier no longer held."
+                // dict_chord_just_released captured the transition
+                // above (true on the event that brought chord_held
+                // from true to false). For everything else, the
+                // release event is "the chord's main key was
+                // released."
+                let dict_released = if dict_is_multi_mod {
+                    dict_chord_just_released
+                } else {
+                    k == cfg.dictation.key
                 };
 
-                // Record a suppressed PRESS so its matching release above can
-                // be suppressed too (and only then). Modifiers passed through
-                // for pass-through chords aren't suppressed, so they never
-                // land here.
-                if suppress {
-                    if let EventType::KeyPress(k) = event.event_type {
-                        suppressed_for_cb.lock().insert(k);
+                if dict_released {
+                    if dict_main_is_modifier {
+                        // Bare-modifier OR multi-modifier release.
+                        //
+                        // Three cases, distinguished by the pending
+                        // state:
+                        //   1. Already committed (held past the ~80ms
+                        //      commit delay) → fire DictationUp; the
+                        //      controller decides tap-vs-hold.
+                        //   2. Still pending, not yet committed → a
+                        //      CLEAN QUICK TAP released before the
+                        //      commit delay with no combo key in
+                        //      between. This used to be dropped
+                        //      entirely, so a fast tap did nothing and
+                        //      the user had to hold the key a beat for
+                        //      it to register. Instead, emit the
+                        //      deferred DictationDown now with the REAL
+                        //      press time, then the DictationUp below —
+                        //      the controller sees a short press and
+                        //      toggles recording on.
+                        //   3. Pending already cleared → a combo
+                        //      (Ctrl+V etc.) cancelled it; fire nothing.
+                        let (was_committed, tap_press_at) = {
+                            let mut pp = pending_for_cb.lock();
+                            let committed = pp.committed;
+                            // Only treat as a tap if the press is still
+                            // live (not cancelled by a combo).
+                            let tap_at = if committed { None } else { pp.pressed_at };
+                            pp.pressed_at = None;
+                            pp.committed = false;
+                            (committed, tap_at)
+                        };
+                        if was_committed {
+                            (Some(HotkeyEvent::DictationUp { released_at: event_at }), false)
+                        } else if let Some(press_at) = tap_press_at {
+                            // Ordered send: DictationDown enqueues here,
+                            // the returned DictationUp lands on the same
+                            // channel immediately after.
+                            let _ = tx_for_cb.send(HotkeyEvent::DictationDown {
+                                pressed_at: press_at,
+                            });
+                            (Some(HotkeyEvent::DictationUp { released_at: event_at }), false)
+                        } else {
+                            (None, false)
+                        }
+                    } else {
+                        // Eat the release only if we ate the press. A press
+                        // that went to a fullscreen game must get its
+                        // release too, or the game sees the key stuck down.
+                        dictation_held = None;
+                        (
+                            Some(HotkeyEvent::DictationUp { released_at: event_at }),
+                            press_was_suppressed,
+                        )
                     }
+                } else if press_was_suppressed {
+                    // We consumed this key's press as a hotkey
+                    // (repeat / cancel-while-recording). Consume its
+                    // release too so the focused app never sees a
+                    // dangling key-up. Crucially this is keyed to
+                    // THIS key's actual suppressed press — so a key
+                    // whose press passed through (e.g. plain Ctrl+V
+                    // when repeat is Ctrl+Shift+V) also has its
+                    // release pass through.
+                    if cfg.command.map(|c| c.key == k).unwrap_or(false) {
+                        (Some(HotkeyEvent::CommandUp { released_at: event_at }), true)
+                    } else {
+                        (None, true)
+                    }
+                } else {
+                    (None, false)
                 }
-
-                if let Some(ev) = msg {
-                    let _ = tx.send(ev);
-                }
-                if suppress { None } else { Some(event) }
-            });
-            if let Err(e) = result {
-                eprintln!("[hotkey] rdev grab error: {e:?}");
-                crate::perf_log::append(&format!("[hotkey] rdev grab returned error: {e:?}"));
             }
-            // The grab loop only exits when the OS uninstalls our hook
-            // (extremely rare during normal operation) or rdev errors.
-            // Either way, log it — hotkeys will silently stop working
-            // afterwards, which would otherwise be very confusing.
-            crate::perf_log::append("[hotkey] grab() returned — keyboard hook is no longer active");
-        })
-        .expect("failed to spawn hotkey thread");
+            _ => (None, false),
+        };
+
+        // Record a suppressed PRESS so its matching release above can
+        // be suppressed too (and only then). Modifiers passed through
+        // for pass-through chords aren't suppressed, so they never
+        // land here.
+        if suppress {
+            if let EventType::KeyPress(k) = event.event_type {
+                suppressed_for_cb.lock().insert(k);
+            }
+        }
+
+        if let Some(ev) = msg {
+            let _ = tx.send(ev);
+        }
+        if suppress { None } else { Some(event) }
+    }
 }
 
 // ---- Command mode ----
@@ -919,5 +969,136 @@ mod command_tests {
         let c = base.with_command("Ctrl+Shift+KeyK").command.expect("parses");
         assert_eq!(c.key, Key::KeyK);
         assert!(c.modifiers.ctrl && c.modifiers.shift && !c.modifiers.alt);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    use crossbeam_channel::{unbounded, Receiver};
+
+    /// The real handler, fed by hand instead of by the OS hook.
+    fn handler(dictation: &str) -> (impl FnMut(EventType) -> bool, Receiver<HotkeyEvent>) {
+        set_pause_during_fullscreen(false);
+        let (tx, rx) = unbounded();
+        let cfg = Arc::new(RwLock::new(config_from_strings(dictation, "", "", "Escape")));
+        let mut handle = key_handler(tx, cfg, ModifierState::default());
+        let feed = move |event_type| {
+            let time = std::time::SystemTime::now();
+            // true = the focused app still sees the key
+            handle(Event { event_type, time, name: None }).is_some()
+        };
+        (feed, rx)
+    }
+
+    fn names(rx: &Receiver<HotkeyEvent>) -> Vec<&'static str> {
+        rx.try_iter()
+            .map(|e| match e {
+                HotkeyEvent::DictationDown { .. } => "down",
+                HotkeyEvent::DictationUp { .. } => "up",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    use EventType::{KeyPress, KeyRelease};
+
+    #[test]
+    fn every_function_key_parses_to_its_own_key() {
+        for n in 1..=24 {
+            let name = format!("F{n}");
+            let chord = parse_chord(&name).unwrap_or_else(|| panic!("{name} should parse"));
+            assert_eq!(format!("{:?}", chord.key), name);
+            assert!(chord.modifiers.empty());
+        }
+        assert!(parse_chord("F25").is_none());
+        let c = parse_chord("Ctrl+Shift+F14").expect("parses");
+        assert_eq!(c.key, Key::F14);
+        assert!(c.modifiers.ctrl && c.modifiers.shift);
+        // What a restart does with the saved setting.
+        assert_eq!(config_from_strings("F14", "", "", "Escape").dictation.key, Key::F14);
+    }
+
+    #[test]
+    fn f14_tap_is_one_press_and_one_release_and_the_app_never_sees_it() {
+        let (mut feed, rx) = handler("F14");
+        for _ in 0..2 {
+            assert!(!feed(KeyPress(Key::F14)));
+            assert!(!feed(KeyRelease(Key::F14)));
+            assert_eq!(names(&rx), ["down", "up"]);
+        }
+    }
+
+    #[test]
+    fn holding_f14_is_one_press_even_when_the_os_repeats_it() {
+        let (mut feed, rx) = handler("F14");
+        for _ in 0..30 {
+            assert!(!feed(KeyPress(Key::F14)));
+        }
+        // Shift going down mid-hold must not leak repeats to the app either.
+        assert!(feed(KeyPress(Key::ShiftLeft)));
+        assert!(!feed(KeyPress(Key::F14)));
+        assert_eq!(names(&rx), ["down"]);
+        assert!(!feed(KeyRelease(Key::F14)));
+        assert_eq!(names(&rx), ["up"]);
+    }
+
+    #[test]
+    fn other_function_keys_pass_through() {
+        let (mut feed, rx) = handler("F14");
+        for k in [Key::F13, Key::F15, Key::F8, Key::ControlRight] {
+            assert!(feed(KeyPress(k)));
+            assert!(feed(KeyRelease(k)));
+        }
+        assert!(names(&rx).is_empty());
+    }
+
+    #[test]
+    fn a_release_is_only_eaten_if_its_press_was() {
+        // Plain F14 while the hotkey is Ctrl+F14: the app gets both halves.
+        let (mut feed, _rx) = handler("Ctrl+F14");
+        assert!(feed(KeyPress(Key::F14)));
+        assert!(feed(KeyRelease(Key::F14)));
+    }
+
+    #[test]
+    fn right_ctrl_still_works_as_before() {
+        let (mut feed, rx) = handler("ControlRight");
+        // Quick tap; modifiers always reach the app.
+        assert!(feed(KeyPress(Key::ControlRight)));
+        assert!(feed(KeyRelease(Key::ControlRight)));
+        assert_eq!(names(&rx), ["down", "up"]);
+        // Hold, with OS repeats.
+        assert!(feed(KeyPress(Key::ControlRight)));
+        std::thread::sleep(BARE_MODIFIER_COMMIT_DELAY * 3);
+        assert!(feed(KeyPress(Key::ControlRight)));
+        assert!(feed(KeyRelease(Key::ControlRight)));
+        assert_eq!(names(&rx), ["down", "up"]);
+        // Ctrl+V is a shortcut, not a dictation.
+        assert!(feed(KeyPress(Key::ControlRight)));
+        assert!(feed(KeyPress(Key::KeyV)));
+        assert!(feed(KeyRelease(Key::KeyV)));
+        assert!(feed(KeyRelease(Key::ControlRight)));
+        assert!(names(&rx).is_empty());
+    }
+
+    /// The real Windows hook with a real (injected) F14, as mouse software
+    /// sends it. The handler eats the key, so no app sees it. Run by hand:
+    /// `cargo test --lib live_f14 -- --ignored`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "installs a system keyboard hook"]
+    fn live_f14_through_the_windows_hook() {
+        set_pause_during_fullscreen(false);
+        let (tx, rx) = unbounded();
+        let cfg = Arc::new(RwLock::new(config_from_strings("F14", "", "", "Escape")));
+        let handler = key_handler(tx, cfg, ModifierState::default());
+        std::thread::spawn(move || grab(handler));
+        std::thread::sleep(Duration::from_millis(500));
+        for ev in [KeyPress(Key::F14), KeyPress(Key::F14), KeyRelease(Key::F14)] {
+            rdev::simulate(&ev).expect("inject");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        assert_eq!(names(&rx), ["down", "up"]);
     }
 }

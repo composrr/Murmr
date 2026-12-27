@@ -335,7 +335,10 @@ function browserKeyToRdev(e: KeyboardEvent): string | null {
   // Direct passthroughs (where browser code === rdev name).
   if (PASSTHROUGH.has(e.code)) return e.code;
   // Browser-to-rdev rename map.
-  return REMAP[e.code] ?? null;
+  if (REMAP[e.code]) return REMAP[e.code];
+  // Mouse software can send F13-F24 without a scan code, which leaves `code`
+  // empty; `key` still names the key.
+  return /^F(1[3-9]|2[0-4])$/.test(e.key) ? e.key : null;
 }
 
 const PASSTHROUGH = new Set([
@@ -346,6 +349,7 @@ const PASSTHROUGH = new Set([
   'PrintScreen', 'ScrollLock', 'Pause', 'NumLock',
   // F-keys
   'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+  'F13', 'F14', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20', 'F21', 'F22', 'F23', 'F24',
   // Letters — browser e.code IS "KeyA".."KeyZ" which matches rdev verbatim.
   'KeyA', 'KeyB', 'KeyC', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyI',
   'KeyJ', 'KeyK', 'KeyL', 'KeyM', 'KeyN', 'KeyO', 'KeyP', 'KeyQ', 'KeyR',
