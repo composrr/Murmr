@@ -16,6 +16,23 @@ _Anything currently in `main` that hasn't been tagged yet lands here._
 
 ---
 
+## v0.1.84 — F13 to F24 as hotkeys
+
+### New
+
+- **Use F13 to F24 for any shortcut.** Handy for mouse buttons and macro pads:
+  set the button to F14 in its software, then pick it in Settings → Hotkeys.
+  Macs only have F13 to F20.
+
+### Fixed
+
+- **Hold-to-talk works with normal keys like F8.** Holding one could cut the
+  recording into pieces.
+- A shortcut key pressed inside a fullscreen game no longer looks stuck down
+  to the game.
+
+---
+
 ## v0.1.83 — Quieter music on audio interfaces
 
 ### Fixed

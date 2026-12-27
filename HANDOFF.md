@@ -2,7 +2,8 @@
 
 ## Now
 
-- Latest release: v0.1.83 (Mac: ducking on outputs with no volume control; confirmed working on Mason's Volt 176), 2026-12-12. Before it: v0.1.82 (final feedback form), v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
+- Latest release: v0.1.84 (F13-F24 as hotkeys, hold-to-talk on normal keys), 2026-12-27. The key handling is `key_handler` in `src-tauri/src/hotkey/mod.rs`, apart from the OS hook, so `cargo test --lib hotkey` can feed it keys; `cargo test --lib live_f14 -- --ignored` sends a real F14 through the Windows hook. NOT TESTED: a real G502 button sending F14, F13-F20 pressed on a Mac.
+- Before it: v0.1.83 (Mac: ducking on outputs with no volume control; confirmed working on Mason's Volt 176), 2026-12-12. Before it: v0.1.82 (final feedback form), v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
 - Feedback form has its final look (Jon approved https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t on 2026-12-11) (composrr/Murmr#5, in v0.1.82). Front end only; NOT TESTED ON MAC.
 - Google sign-in + sync (composrr/Murmr#4, merged). Engine, local storage, server and tests are built; the UI is Settings › Account (`src/windows/main/settings/Account.tsx`), laid out from the canvas https://claude.ai/artifact/EmKLgit1scdyMFBt12g7gt. Sidebar corner line + popover (very bottom, under the version number): `src/windows/main/account/AccountCorner.tsx`. Not built from the canvas yet: the onboarding step, the device names on the Sync row, and a switch to turn settings sync off (settings always sync).
   - Server: draper-home, schema `murmr` (`supabase/migrations/20261211_murmr_sync.sql`, applied). Redirects 127.0.0.1:53682-53684 added to the allow list.
@@ -17,6 +18,7 @@
 
 ## Log
 
+- 2026-12-27: v0.1.84. Asked for from the Raid Intel session: dictation moves to F14 on Jon's mouse, Raid Intel takes F13. Added F13-F24 to `vendor-rdev`, the parser and the capture box (which also accepts them without a scan code). Found on the way: OS key repeat restarted the recording while a non-modifier hotkey was held; now ignored. Jon's own dictation key and G HUB are switched from the Raid Intel session, not here.
 - 2026-12-13: Undid the unreleased ducking slider change (up to 100%, new name). Jon: the existing "Duck system audio" slider (Settings › Microphone, up to 95%) is enough. `main` matches v0.1.83.
 - 2026-12-12: v0.1.83. Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). Confirmed working on Mason's Volt 176.
 - 2026-12-11: v0.1.82. Feedback form restyled to the approved canvas (composrr/Murmr#5).
