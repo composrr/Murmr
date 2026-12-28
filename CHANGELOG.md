@@ -14,18 +14,14 @@ grouped by `New / Improved / Fixed`.
 
 _Anything currently in `main` that hasn't been tagged yet lands here._
 
+---
+
+## v0.1.85 — Small improvements
+
 ### Improved
 
-- **Pen or pin?** Words that sound alike are now picked from the words around
-  them: "a pen and paper", "a safety pin", "your PIN number". Also ten/tin,
-  meant/mint, when/win and sense/since. AI cleanup looks for these too.
-
-### Fixed
-
-- Times no longer come out as "5 p.M. Tomorrow". Same for "a.m.", "e.g." and
-  web addresses like murmr.app.
-- Saying "period" or "comma" in the middle of a sentence now leaves a space
-  after it.
+- Better accuracy with times and with words that sound alike.
+- Small fixes.
 
 ---
 
