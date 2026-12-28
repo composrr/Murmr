@@ -2,6 +2,7 @@
 
 ## Now
 
+- Branch `sound-alikes` (2026-12-28), built and tested, NOT released: needs Jon's OK for v0.1.85. Fixes "5 p.M. Tomorrow" (`dot_inside_or_abbreviation` in `postprocess.rs`) and pen/pin and other sound-alikes (`transcribe/soundalike.rs`, the same file as in `composrr/murmr-ios`; keep them equal). Unclear cases stay as heard on the desktop unless AI cleanup is on.
 - Latest release: v0.1.84 (F13-F24 as hotkeys, hold-to-talk on normal keys), 2026-12-27. The key handling is `key_handler` in `src-tauri/src/hotkey/mod.rs`, apart from the OS hook, so `cargo test --lib hotkey` can feed it keys; `cargo test --lib live_f14 -- --ignored` sends a real F14 through the Windows hook. NOT TESTED: a real G502 button sending F14, F13-F20 pressed on a Mac.
 - Before it: v0.1.83 (Mac: ducking on outputs with no volume control; confirmed working on Mason's Volt 176), 2026-12-12. Before it: v0.1.82 (final feedback form), v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
 - Feedback form has its final look (Jon approved https://claude.ai/artifact/UNSZnYp5ce1v4nmx3c6e5t on 2026-12-11) (composrr/Murmr#5, in v0.1.82). Front end only; NOT TESTED ON MAC.

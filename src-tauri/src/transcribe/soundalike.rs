@@ -101,12 +101,16 @@ const OPEN: &[&[&str]] = &[
     &["loose", "lose"],
     &["reel", "real"],
 ];
+/// "PIN" is only offered when the message is about a secret number; models over-pick it otherwise.
+const SECRET: &str = r"(?i)\b(phone|log(ging|ged)? ?in(to)?|account|bank|debit|credit card|(new|gift) card|atm|pass ?(word|code)|code|number|doors?|gate|garage|alarm|unlock|locked|security|secret|digits?|numbers|enter|keypad|sim)\b";
 /// Common words that are only ever a target above: never questioned themselves.
 const FINE: &[&str] = &["ten", "meant", "him", "been", "lose", "real"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsure {
     pub heard: String,
+    /// The whole text with this word left out as "____": a model that sees the word tends to repeat it.
+    pub blanked: String,
     pub options: Vec<String>,
 }
 
@@ -247,12 +251,15 @@ fn open(ws: &[Word]) -> Vec<(usize, &'static [&'static str])> {
 /// Words the rules can't settle, in order.
 #[allow(dead_code)] // used on the iPhone
 pub fn unsure(text: &str) -> Vec<Unsure> {
+    static S: OnceLock<Regex> = OnceLock::new();
+    let secret = S.get_or_init(|| Regex::new(SECRET).unwrap()).is_match(text);
     let ws = words(text);
     open(&ws)
         .into_iter()
         .map(|(i, o)| Unsure {
             heard: ws[i].text.to_string(),
-            options: o.iter().map(|s| s.to_string()).collect(),
+            blanked: format!("{}____{}", &text[..ws[i].start], &text[ws[i].end..]),
+            options: o.iter().filter(|s| secret || **s != "PIN").map(|s| s.to_string()).collect(),
         })
         .collect()
 }
@@ -355,7 +362,12 @@ mod tests {
     #[test]
     fn a_choice_can_only_be_a_listed_word() {
         let t = "Hand me that pin. I need a pen to sign it.";
-        assert_eq!(unsure(t), vec![Unsure { heard: "pin".into(), options: vec!["pin".into(), "pen".into(), "PIN".into()] }]);
+        assert_eq!(unsure(t), vec![Unsure {
+            heard: "pin".into(),
+            blanked: "Hand me that ____. I need a pen to sign it.".into(),
+            options: vec!["pin".into(), "pen".into()],
+        }]);
+        assert_eq!(unsure("Don't tell anyone the pin to your phone")[0].options, ["pin", "pen", "PIN"]);
         assert_eq!(pick(t, &["pen".into()]), "Hand me that pen. I need a pen to sign it.");
         assert_eq!(pick(t, &["marker".into()]), t);
         assert_eq!(pick(t, &[]), t);
