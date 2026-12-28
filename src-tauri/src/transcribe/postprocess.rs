@@ -3,6 +3,7 @@
 //! Order (per plan §6 #11):
 //!   1. Filler-word removal
 //!   2. Voice-command substitution (period / comma / etc.)
+//!   2b. Sound-alike words (pen / pin), from the words around them
 //!   3. Auto-capitalization
 //!   4. Auto-period
 //!   5. Dictionary replacements
@@ -15,6 +16,7 @@ use std::collections::HashMap;
 
 use regex::Regex;
 
+use super::soundalike;
 use crate::db::DictionaryEntry;
 use crate::settings::Settings;
 
@@ -57,6 +59,7 @@ pub fn process(
         }
     }
     out = apply_voice_commands(&out, settings);
+    out = soundalike::fix(&out);
     if settings.auto_capitalize {
         out = auto_capitalize(&out);
     }
@@ -274,7 +277,15 @@ fn apply_voice_commands(text: &str, settings: &Settings) -> String {
                 regex::escape(trigger)
             );
             if let Ok(re) = Regex::new(&pat) {
-                out = re.replace_all(&out, cmd.replacement).to_string();
+                out = re
+                    .replace_all(&out, |c: &regex::Captures| {
+                        // The space after the trigger was eaten too: "hello period how" → "hello. how".
+                        let end = c.get(0).map_or(0, |m| m.end());
+                        let word_next = out[end..].starts_with(char::is_alphanumeric);
+                        let space = word_next && matches!(cmd.replacement, "." | "," | "?" | "!");
+                        format!("{}{}", cmd.replacement, if space { " " } else { "" })
+                    })
+                    .to_string();
             }
         }
     }
@@ -296,7 +307,7 @@ fn auto_capitalize(text: &str) -> String {
 
     // After each sentence-ending punctuation, capitalize the next letter.
     for i in 0..chars.len() {
-        if matches!(chars[i], '.' | '!' | '?') {
+        if matches!(chars[i], '.' | '!' | '?') && !(chars[i] == '.' && dot_inside_or_abbreviation(&chars, i)) {
             capitalize_first_letter_at_or_after(&mut chars, i + 1);
         }
     }
@@ -322,6 +333,29 @@ fn auto_capitalize(text: &str) -> String {
     out = result;
 
     out
+}
+
+/// Words written with a dot that doesn't end the sentence. The speech model already writes a
+/// capital when a new sentence does follow, so leaving the next word alone is safe.
+const ABBREVIATIONS: &[&str] = &[
+    "vs", "etc", "mr", "mrs", "ms", "dr", "st", "jr", "sr", "approx", "dept", "inc",
+];
+
+/// True for the dots in "p.m. to", "murmr.app", "e.g. the" and "Dr. Lee".
+fn dot_inside_or_abbreviation(chars: &[char], i: usize) -> bool {
+    if chars.get(i + 1).is_some_and(|c| c.is_alphanumeric()) {
+        return true;
+    }
+    let start = chars[..i]
+        .iter()
+        .rposition(|c| !c.is_alphanumeric() && *c != '.')
+        .map_or(0, |p| p + 1);
+    let word: String = chars[start..i].iter().collect::<String>().to_lowercase();
+    // "p.m", "a.m", "e.g", "u.s": single letters between dots.
+    let letters = word.contains('.')
+        && word.split('.').all(|p| p.chars().count() == 1 && p.chars().all(char::is_alphabetic));
+    // "5p.m" is the same thing without the space.
+    letters || word.ends_with("a.m") || word.ends_with("p.m") || ABBREVIATIONS.contains(&word.as_str())
 }
 
 fn capitalize_first_letter_at_or_after(chars: &mut Vec<char>, start: usize) {
@@ -995,6 +1029,23 @@ pub fn build_initial_prompt(dictionary: &[DictionaryEntry]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dots_that_do_not_end_a_sentence() {
+        for (said, want) in [
+            ("from 1 p.m. to 5 p.m. tomorrow", "From 1 p.m. to 5 p.m. tomorrow"),
+            ("meet at 8 a.m. on friday", "Meet at 8 a.m. on friday"),
+            ("at 5p.m. sharp", "At 5p.m. sharp"),
+            ("done by 5 p.m. We leave after", "Done by 5 p.m. We leave after"),
+            ("check murmr.app today. then call", "Check murmr.app today. Then call"),
+            ("cups e.g. the red ones", "Cups e.g. the red ones"),
+            ("us vs. them", "Us vs. them"),
+            ("i am. so are you", "I am. So are you"),
+            ("really? yes! ok... fine", "Really? Yes! Ok... Fine"),
+        ] {
+            assert_eq!(auto_capitalize(said), want);
+        }
+    }
 
     #[test]
     fn bare_i_mean_keeps_every_word() {

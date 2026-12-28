@@ -1,6 +1,7 @@
 //! Whisper transcription wrapper + post-processing pipeline.
 
 pub mod postprocess;
+mod soundalike;
 // ---- Engine (GPU / hot-swap / VAD / model download) — session A ----
 pub mod engine;
 pub mod gpu;

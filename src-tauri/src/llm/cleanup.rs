@@ -20,6 +20,8 @@ pub const CLEANUP_INSTRUCTION: &str = "\
 The text is a raw speech-to-text transcript of the user dictating. Rewrite it \
 as clean written text that the user would have typed themselves:
 - Fix punctuation, capitalization, and grammar.
+- The recognizer mixes up words that sound alike, such as \"pen\" and \"pin\". \
+Write the one that makes sense in the sentence.
 - Remove filler words (um, uh, like, you know), stutters, repeated words, and \
 false starts. When the speaker corrects themselves (\"Tuesday, no, Wednesday\"), \
 keep only the correction.
