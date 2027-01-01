@@ -113,6 +113,19 @@ export interface FillerProgress {
   window_days: number;
 }
 
+/// One device's part of the totals. `name` and `platform` are null when the
+/// account doesn't know the device.
+export interface DeviceUsage {
+  id: string;
+  name: string | null;
+  platform: string | null;
+  is_this: boolean;
+  dictations: number;
+  words: number;
+  duration_ms: number;
+  last_used_ms: number;
+}
+
 export interface UsageSummary {
   totals: {
     total_transcriptions: number;
@@ -138,6 +151,7 @@ export interface UsageSummary {
   personal_records: PersonalRecords;
   app_breakdown: AppUsage[];
   filler_progress: FillerProgress | null;
+  devices: DeviceUsage[];
 }
 
 export function usageSummary(): Promise<UsageSummary> {

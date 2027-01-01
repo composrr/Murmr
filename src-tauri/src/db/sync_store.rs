@@ -88,6 +88,14 @@ pub struct RMilestone {
     pub reached_at: i64,
 }
 
+/// A row of `murmr.devices`, without the parts Insights doesn't show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RDevice {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+}
+
 /// Result of applying remote dictionary rows.
 #[derive(Debug, Default, PartialEq)]
 pub struct DictApply {
@@ -150,6 +158,7 @@ impl Db {
             "DELETE FROM remote_transcriptions;
              DELETE FROM remote_counters;
              DELETE FROM remote_filler_events;
+             DELETE FROM devices;
              DELETE FROM sync_pushed_counters;
              DELETE FROM sync_tombstones;
              DELETE FROM sync_state WHERE key <> 'device_id';",
@@ -437,11 +446,30 @@ impl Db {
             if r.device_id == own_device {
                 // One of ours, deleted from another device's history list.
                 if r.deleted {
-                    let n = tx
-                        .execute("DELETE FROM transcriptions WHERE sync_id = ?1", params![r.id])
-                        .map_err(|e| format!("rtx own delete: {e}"))?;
-                    changed |= n > 0;
+                    for table in ["transcriptions", "remote_transcriptions"] {
+                        let n = tx
+                            .execute(&format!("DELETE FROM {table} WHERE sync_id = ?1"), params![r.id])
+                            .map_err(|e| format!("rtx own delete: {e}"))?;
+                        changed |= n > 0;
+                    }
+                    continue;
                 }
+                // Normally still here. If not, it was dropped by "keep for N days"
+                // before this sign-in: keep its numbers (never its text), so this
+                // device counts what every other one does. Just deleted here and
+                // not sent yet: stays deleted.
+                let n = tx
+                    .execute(
+                        "INSERT INTO remote_transcriptions
+                             (sync_id, device_id, created_at, word_count, duration_ms, target_app, text)
+                         SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL
+                         WHERE NOT EXISTS (SELECT 1 FROM transcriptions WHERE sync_id = ?1)
+                           AND NOT EXISTS (SELECT 1 FROM sync_tombstones WHERE kind = 'transcription' AND sync_id = ?1)
+                         ON CONFLICT(sync_id) DO NOTHING",
+                        params![r.id, r.device_id, r.created_at, r.word_count, r.duration_ms, r.target_app],
+                    )
+                    .map_err(|e| format!("rtx own keep: {e}"))?;
+                changed |= n > 0;
                 continue;
             }
             if r.deleted {
@@ -466,6 +494,34 @@ impl Db {
         }
         tx.commit().map_err(|e| format!("rtx commit: {e}"))?;
         Ok(changed)
+    }
+
+    /// The account's device list. Returns true when it is different from before.
+    pub fn replace_devices(&self, rows: &[RDevice]) -> Result<bool, String> {
+        let mut new = rows.to_vec();
+        new.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction().map_err(|e| format!("devices tx: {e}"))?;
+        let old = tx
+            .prepare("SELECT id, name, platform FROM devices ORDER BY id")
+            .and_then(|mut s| {
+                s.query_map([], |r| Ok(RDevice { id: r.get(0)?, name: r.get(1)?, platform: r.get(2)? }))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("devices read: {e}"))?;
+        if old == new {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM devices", []).map_err(|e| format!("devices clear: {e}"))?;
+        for d in &new {
+            tx.execute(
+                "INSERT INTO devices (id, name, platform) VALUES (?1, ?2, ?3)",
+                params![d.id, d.name, d.platform],
+            )
+            .map_err(|e| format!("devices insert: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("devices commit: {e}"))?;
+        Ok(true)
     }
 
     /// "Sync past dictations" turned off: forget other devices' text here.
@@ -616,6 +672,7 @@ pub fn dup_winner<'a>(a: &'a str, b: &'a str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::DeviceUsage;
     use parking_lot::Mutex;
     use rusqlite::Connection;
 
@@ -840,6 +897,104 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(out[0].text.is_none());
         assert_eq!(db.transcriptions_changed_since(0, &dev, true).unwrap()[0].text.as_deref(), Some("hello there friend"));
+    }
+
+    fn device(id: &str, name: &str, platform: &str) -> RDevice {
+        RDevice { id: id.into(), name: name.into(), platform: platform.into() }
+    }
+
+    fn dictation(id: &str, device: &str, at: i64, words: i64, ms: i64) -> RTranscription {
+        RTranscription {
+            id: id.into(),
+            device_id: device.into(),
+            created_at: at,
+            word_count: words,
+            duration_ms: ms,
+            target_app: None,
+            text: None,
+            updated_at: at,
+            deleted: false,
+        }
+    }
+
+    /// The parts must add up to the page's totals, whatever happened before.
+    fn check_sum(db: &Db, me: &RDevice) -> Vec<DeviceUsage> {
+        let devices = db.usage_by_device(me).unwrap();
+        let t = db.usage_totals().unwrap();
+        assert_eq!(devices.iter().map(|d| d.dictations).sum::<i64>(), t.total_transcriptions);
+        assert_eq!(devices.iter().map(|d| d.words).sum::<i64>(), t.total_words);
+        assert_eq!(devices.iter().map(|d| d.duration_ms).sum::<i64>(), t.total_speech_ms);
+        devices
+    }
+
+    #[test]
+    fn devices_add_up_to_the_total_and_nothing_counts_twice() {
+        let db = mem_db();
+        let me = device(&db.device_id().unwrap(), "DESKTOP-1", "windows");
+        db.insert_transcription("one two three", 3, 1000, None).unwrap();
+        let mine = db.transcriptions_changed_since(0, &me.id, false).unwrap();
+
+        // Everything on the account comes back, our own row included, twice.
+        let mut all = mine.clone();
+        all.push(dictation("m1", "mac", 50, 20, 5000));
+        all.push(dictation("m2", "mac", 90, 5, 2000));
+        all.push(dictation("p1", "phone", 70, 9, 3000));
+        db.apply_remote_transcriptions(&all, &me.id).unwrap();
+        db.apply_remote_transcriptions(&all, &me.id).unwrap();
+        assert!(db.replace_devices(&[device("mac", "Mac", "macos"), me.clone()]).unwrap());
+        assert!(!db.replace_devices(&[me.clone(), device("mac", "Mac", "macos")]).unwrap());
+
+        let d = check_sum(&db, &me);
+        let got: Vec<_> = d.iter().map(|d| (d.id.as_str(), d.dictations, d.words, d.duration_ms, d.is_this)).collect();
+        assert_eq!(got, vec![("mac", 2, 25, 7000, false), ("phone", 1, 9, 3000, false), (me.id.as_str(), 1, 3, 1000, true)]);
+        assert_eq!(d[0].last_used_ms, 90);
+        // No name on the account yet: still counted.
+        assert_eq!(d[1].name, None);
+        assert_eq!(d[2].name.as_deref(), Some("DESKTOP-1"));
+
+        db.sync_reset().unwrap();
+        assert_eq!(check_sum(&db, &me).len(), 1);
+    }
+
+    #[test]
+    fn dictations_past_the_keep_limit_still_count_when_signed_in() {
+        let db = mem_db();
+        let me = device(&db.device_id().unwrap(), "PC", "windows");
+        db.insert_transcription("old words here", 3, 1000, None).unwrap();
+        db.insert_transcription("new", 1, 500, None).unwrap();
+        db.conn.lock().execute("UPDATE transcriptions SET created_at = 1000 WHERE word_count = 3", []).unwrap();
+        let online = db.transcriptions_changed_since(0, &me.id, true).unwrap();
+
+        db.sync_set("profile", "{}").unwrap();
+        assert_eq!(db.purge_older_than(30).unwrap(), 1);
+        let d = check_sum(&db, &me);
+        assert_eq!((d.len(), d[0].dictations, d[0].words), (1, 2, 4));
+        assert_eq!(db.recent_transcriptions(10).unwrap().len(), 1);
+
+        // Signed out it is gone; signing in again brings the numbers back, not the text.
+        db.sync_reset().unwrap();
+        assert_eq!(check_sum(&db, &me)[0].words, 1);
+        db.apply_remote_transcriptions(&online, &me.id).unwrap();
+        assert_eq!(check_sum(&db, &me)[0].words, 4);
+        assert_eq!(db.recent_transcriptions(10).unwrap().len(), 1);
+
+        // "Clear all" really clears all, also when the account's copy arrives before ours is deleted there.
+        db.clear_all_transcriptions().unwrap();
+        assert_eq!(db.tombstones("transcription").unwrap().len(), 2);
+        db.apply_remote_transcriptions(&online, &me.id).unwrap();
+        assert!(check_sum(&db, &me).is_empty());
+    }
+
+    /// Read-only look at a copy of a real database, to compare with the account:
+    /// MURMR_DB_COPY=<folder with murmr.db> cargo test --lib real_copy -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_copy_by_device() {
+        let db = Db::open(std::path::Path::new(&std::env::var("MURMR_DB_COPY").unwrap())).unwrap();
+        let me = device(&db.device_id().unwrap(), "this", "windows");
+        for d in check_sum(&db, &me) {
+            println!("{} dictations={} words={} ms={} last={}", &d.id[..6], d.dictations, d.words, d.duration_ms, d.last_used_ms);
+        }
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 ## Now
 
+- **Usage across devices (branch `usage-devices`, here and in `composrr/murmr-ios`; NOT merged, NOT released).** One total plus a row per device (PC, Mac, iPhone: words, dictations, time, last used), the same on every signed-in device. Jon approved the design 2027-01-01: https://claude.ai/artifact/MDS4zt8rpynf7ycE1tVvbJ. Built to it: `DevicesCard` in `src/windows/main/pages/Insights.tsx`, and `App/UI/UsageViews.swift` + `InsightsView.swift` on the phone. The streak card keeps its month names and legend, which the canvas left out. **Next: merge both branches and release both apps (with Jon).**
+  - Server: `murmr.usage_overview()` (`supabase/migrations/20270101_murmr_usage_overview.sql`, **applied** to draper-home), read only, only the signed-in user's rows. The phone reads this; desktop adds up its local copy (`Db::usage_by_device`). Device names are pulled into the local `devices` table (schema v6).
+  - Signed in, dictations past the keep limit still count (kept as numbers without text in `remote_transcriptions`).
+  - Keep equal in both apps: the label rule (`deviceLabel` / `UsageOverview.label`) and the day that ends at 4 am.
+  - NOT TESTED ON MAC: this branch on the Mac desktop. NOT TESTED: a real iPhone sending its numbers.
+  - Known, not fixed: on the Mac `local_components` (`db/mod.rs`) uses UTC, so a Mac "day" for the streak ends at 4 am UTC (10 or 11 pm in Texas), not 4 am local.
 - Latest release: v0.1.85, 2026-12-28 (release notes kept generic, as Jon asked). Fixes "5 p.M. Tomorrow" (`dot_inside_or_abbreviation` in `postprocess.rs`) and pen/pin and other sound-alikes (`transcribe/soundalike.rs`, the same file as in `composrr/murmr-ios`; keep them equal). Unclear cases stay as heard on the desktop unless AI cleanup is on.
 - Before it: v0.1.84 (F13-F24 as hotkeys, hold-to-talk on normal keys), 2026-12-27. The key handling is `key_handler` in `src-tauri/src/hotkey/mod.rs`, apart from the OS hook, so `cargo test --lib hotkey` can feed it keys; `cargo test --lib live_f14 -- --ignored` sends a real F14 through the Windows hook. NOT TESTED: a real G502 button sending F14, F13-F20 pressed on a Mac.
 - Before it: v0.1.83 (Mac: ducking on outputs with no volume control; confirmed working on Mason's Volt 176), 2026-12-12. Before it: v0.1.82 (final feedback form), v0.1.81 (Google sign-in + sync, Send feedback, new Settings section), 2026-12-11.
@@ -19,6 +25,7 @@
 
 ## Log
 
+- 2027-01-01: Usage across devices built and designed (branch `usage-devices`), not released yet.
 - 2026-12-27: v0.1.84. Asked for from the Raid Intel session: dictation moves to F14 on Jon's mouse, Raid Intel takes F13. Added F13-F24 to `vendor-rdev`, the parser and the capture box (which also accepts them without a scan code). Found on the way: OS key repeat restarted the recording while a non-modifier hotkey was held; now ignored. Jon's own dictation key and G HUB are switched from the Raid Intel session, not here.
 - 2026-12-13: Undid the unreleased ducking slider change (up to 100%, new name). Jon: the existing "Duck system audio" slider (Settings › Microphone, up to 95%) is enough. `main` matches v0.1.83.
 - 2026-12-12: v0.1.83. Mac ducking still failed for Mason on v0.1.80+: his Volt 176 has no software volume (slider greyed out), so there was nothing to lower. Added a CoreAudio process tap for such outputs (`src-tauri/native/duck_tap.m`, macOS 14.2+, System Audio Recording permission; log lines `[duck] mac tap:`). Confirmed working on Mason's Volt 176.

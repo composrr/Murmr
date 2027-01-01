@@ -33,7 +33,7 @@ use tauri::{
 use crate::audio::InputDevice;
 use crate::controller::Controller;
 use crate::db::{
-    AppUsage, DayCount, Db, DictionaryEntry, DictionarySuggestion, FillerProgress, PersonalRecords, PhraseCount,
+    AppUsage, DayCount, Db, DeviceUsage, DictionaryEntry, DictionarySuggestion, FillerProgress, PersonalRecords, PhraseCount,
     ThemeMatch, Transcription, UsageTotals, WeekWpm, WordCount,
 };
 use crate::settings::{Settings, SettingsStore};
@@ -415,6 +415,8 @@ struct UsageSummary {
     /// v0.1.43: Month-over-month filler progress for the user's #1 filler.
     /// Null when there's not enough data yet to make a comparison.
     filler_progress: Option<FillerProgress>,
+    /// `totals` split by device. Just this computer when signed out.
+    devices: Vec<DeviceUsage>,
 }
 
 // ----- Dictionary -----
@@ -864,6 +866,11 @@ fn usage_summary(state: State<'_, AppState>) -> Result<UsageSummary, String> {
         // 30-day comparison window — long enough to smooth daily
         // noise, short enough to feel responsive to behavior change.
         filler_progress: state.db.filler_progress(30)?,
+        devices: state.db.usage_by_device(&db::sync_store::RDevice {
+            id: state.db.device_id()?,
+            name: sync::device_name(),
+            platform: sync::platform().into(),
+        })?,
     })
 }
 

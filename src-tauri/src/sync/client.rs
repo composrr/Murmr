@@ -72,6 +72,13 @@ pub fn changed_since<T: DeserializeOwned>(table: &str, since: &str) -> Result<Ve
         .collect()
 }
 
+/// Every row of a small table that has no change time of its own.
+pub fn all<T: DeserializeOwned>(table: &str, columns: &str) -> Result<Vec<T>, SyncError> {
+    let q = format!("select={columns}");
+    let resp = send(|_| http().get(url(table, &q)).header("Accept-Profile", SCHEMA))?;
+    resp.json().map_err(|e| SyncError::Other(format!("{table} json: {e}")))
+}
+
 /// Same as `changed_since` but raw JSON, for reading `server_updated_at`.
 pub fn changed_since_raw(table: &str, since: &str) -> Result<Vec<serde_json::Value>, SyncError> {
     changed_since::<serde_json::Value>(table, since)

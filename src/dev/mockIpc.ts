@@ -129,6 +129,11 @@ const usage: UsageSummary = {
     { app: 'Mail', transcription_count: 286, total_speech_ms: 0 },
     { app: 'Notion', transcription_count: 175, total_speech_ms: 0 },
   ],
+  devices: [
+    { id: 'pc', name: 'DESKTOP-1', platform: 'windows', is_this: true, dictations: 1900, words: 150_000, duration_ms: 80_357_143, last_used_ms: now - 60_000 },
+    { id: 'mac', name: 'MacBook Pro', platform: 'macos', is_this: false, dictations: 300, words: 30_000, duration_ms: 16_071_429, last_used_ms: now - 5 * DAY },
+    { id: 'phone', name: 'iPhone', platform: 'ios', is_this: false, dictations: 118, words: 4_320, duration_ms: 2_314_285, last_used_ms: now - 2 * 3_600_000 },
+  ],
   filler_progress: { word: 'um', current_count: 62, prior_count: 100, window_days: 30 },
 };
 

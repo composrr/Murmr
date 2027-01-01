@@ -3,6 +3,7 @@ import {
   listenTranscriptionSaved,
   usageSummary,
   type AppUsage,
+  type DeviceUsage,
   type FillerProgress,
   type PersonalRecords,
   type Transcription,
@@ -71,7 +72,7 @@ export default function Insights() {
 
   return (
     <div className="insights flex flex-col gap-[14px]">
-      <PageHeader count={t.total_transcriptions} />
+      <PageHeader />
 
       {/* ---------- Hero: speed + two big numbers ---------- */}
       <div className="grid gap-[14px] fade-up" style={{ gridTemplateColumns: '1.55fr 1fr' }}>
@@ -92,6 +93,9 @@ export default function Insights() {
 
       {/* ---------- Stat strip ---------- */}
       <StatStrip totals={t} avgWords={avgWords} weekly={summary.weekly_wpm} />
+
+      {/* ---------- Devices ---------- */}
+      {summary.devices.length > 0 && <DevicesCard devices={summary.devices} />}
 
       {/* ---------- Streak + heatmap ---------- */}
       <StreakCard currentStreak={t.current_streak} longest={t.longest_streak} days={summary.heatmap} />
@@ -143,22 +147,8 @@ export default function Insights() {
 
 // ---------- Layout pieces ----------
 
-function PageHeader({ count }: { count?: number }) {
-  return (
-    <div className="flex items-end justify-between mb-[14px] fade-up">
-      <div>
-        <h1 className="page-title">Insights</h1>
-        <p className="text-[13px] text-text-tertiary mt-[6px]">
-          Updated after every dictation. Nothing leaves this computer.
-        </p>
-      </div>
-      {count !== undefined && (
-        <div className="text-[12px] text-text-secondary">
-          <span className="num">{count.toLocaleString()}</span> dictation{count === 1 ? '' : 's'}
-        </div>
-      )}
-    </div>
-  );
+function PageHeader() {
+  return <h1 className="page-title mb-[6px] fade-up">Insights</h1>;
 }
 
 function Panel({
@@ -449,6 +439,124 @@ function StatStrip({
           <div className="num text-[17px] font-semibold tracking-[-0.3px] mt-[3px] text-text-primary truncate">
             {s.value}
           </div>
+        </div>
+      ))}
+    </Panel>
+  );
+}
+
+// ---------- Devices ----------
+
+const PLATFORM_LABEL: Record<string, string> = { windows: 'PC', macos: 'Mac', ios: 'iPhone' };
+
+/// "PC", "Mac" or "iPhone"; the device's own name when there are two of a kind.
+/// Same rule as the iPhone app (`UsageOverview.label`).
+function deviceLabel(d: DeviceUsage, all: DeviceUsage[]): string {
+  const kind = d.platform ? PLATFORM_LABEL[d.platform] : undefined;
+  if (!kind) return d.name ?? 'Other device';
+  return all.filter((o) => o.platform === d.platform).length > 1 ? (d.name ?? kind) : kind;
+}
+
+const PLATFORM_ICON: Record<string, ReactNode> = {
+  windows: (
+    <>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </>
+  ),
+  macos: (
+    <>
+      <rect x="4" y="4" width="16" height="11" rx="2" />
+      <path d="M2 19h20" />
+    </>
+  ),
+  ios: (
+    <>
+      <rect x="6.5" y="2" width="11" height="20" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </>
+  ),
+};
+
+function deviceColor(d: DeviceUsage): string {
+  return d.platform && d.platform in PLATFORM_ICON ? `var(--device-${d.platform})` : 'var(--text-tertiary)';
+}
+
+/// "93%"; "<1%" and ">99%" rather than a rounded 0 or 100.
+function sharePct(words: number, total: number): string {
+  if (total <= 0 || words <= 0) return '0%';
+  const p = Math.round((words / total) * 100);
+  if (p === 0) return '<1%';
+  return p === 100 && words < total ? '>99%' : `${p}%`;
+}
+
+/// "Just now", "12m ago", "2h ago", then the date. Same rule as the iPhone app (`UsageOverview.when`).
+function formatLastUsed(ms: number, now = Date.now()): string {
+  const min = Math.floor((now - ms) / 60_000);
+  if (min < 2) return 'Just now';
+  if (min < 60) return `${min}m ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h ago`;
+  const d = new Date(ms);
+  const day = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return min < 300 * 24 * 60 ? day : `${day}, ${d.getFullYear()}`;
+}
+
+function DevicesCard({ devices }: { devices: DeviceUsage[] }) {
+  // Keeps "2h ago" true while the page stays open.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const total = devices.reduce((n, d) => n + d.words, 0);
+  const shares = devices.map((d) => `${deviceLabel(d, devices)} ${sharePct(d.words, total)}`);
+  return (
+    <Panel className="pt-[22px] px-6 pb-[9px] fade-up">
+      <PanelTitle title="Devices" />
+      <div role="img" aria-label={shares.join(', ')} className="flex gap-[3px] h-3 w-full mt-4">
+        {devices.map((d) => (
+          <div
+            key={d.id}
+            className="min-w-[7px] rounded-[6px]"
+            style={{ flex: `${Math.max(d.words, 1)} 1 0`, background: deviceColor(d) }}
+          />
+        ))}
+      </div>
+      <div className="device-row pt-4 pb-2 text-[11px] text-text-tertiary text-right">
+        <span />
+        <span />
+        <span>Words</span>
+        <span>Dictations</span>
+        <span>Speaking</span>
+        <span>Last used</span>
+      </div>
+      {devices.map((d) => (
+        <div key={d.id} className="device-row device-line py-[13px]">
+          <div className="device-icon">
+            <svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={deviceColor(d)}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {(d.platform && PLATFORM_ICON[d.platform]) || <circle cx="12" cy="12" r="8" />}
+            </svg>
+          </div>
+          <div className="flex items-center gap-[9px] min-w-0">
+            <span className="text-[14px] font-semibold text-text-primary truncate">{deviceLabel(d, devices)}</span>
+            {d.is_this && <span className="device-chip">This computer</span>}
+            <span className="num text-[12px] text-text-tertiary">{sharePct(d.words, total)}</span>
+          </div>
+          <div className="num text-right text-[15px] font-semibold text-text-primary">{d.words.toLocaleString()}</div>
+          <div className="num text-right text-[13px] text-text-secondary">{d.dictations.toLocaleString()}</div>
+          <div className="num text-right text-[13px] text-text-secondary">{formatHm(d.duration_ms)}</div>
+          <div className="num text-right text-[13px] text-text-secondary">{formatLastUsed(d.last_used_ms)}</div>
         </div>
       ))}
     </Panel>

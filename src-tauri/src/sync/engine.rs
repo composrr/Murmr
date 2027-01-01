@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::auth::{self, Profile};
 use super::{client, settings_sync, time, SyncError};
-use crate::db::sync_store::{RCounter, RDictEntry, RFillerEvent, RMilestone, RSuggestion, RTranscription};
+use crate::db::sync_store::{RCounter, RDevice, RDictEntry, RFillerEvent, RMilestone, RSuggestion, RTranscription};
 use crate::db::{unix_ms_now, Db};
 use crate::settings::SettingsStore;
 
@@ -381,6 +381,9 @@ impl SyncEngine {
             changed.insights = true;
         }
         self.advance_cursor("transcriptions", &raw);
+
+        let devices = client::all::<RDevice>("devices", "id,name,platform")?;
+        changed.insights |= self.db.replace_devices(&devices)?;
 
         let (rows, raw) = self.fetch::<RCounter>("device_counters")?;
         changed.insights |= self.db.apply_remote_counters(&rows, &me)?;

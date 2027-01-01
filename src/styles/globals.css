@@ -76,6 +76,11 @@
   --heatmap-2: rgb(var(--accent-rgb) / 0.45);
   --heatmap-3: rgb(var(--accent-rgb) / 0.7);
   --heatmap-4: rgb(var(--accent-rgb) / 1);
+  /* Insights, Devices: one blue per kind of device. */
+  --device-windows: #7c9cff;
+  --device-macos: #c6d2ff;
+  --device-ios: #6a83e6;
+  --device-fill: rgba(255, 255, 255, 0.06);
 
   --bar-neutral: rgba(255, 255, 255, 0.26);
 
@@ -137,6 +142,10 @@
   --heatmap-2: rgb(var(--accent-rgb) / 0.42);
   --heatmap-3: rgb(var(--accent-rgb) / 0.68);
   --heatmap-4: rgb(var(--accent-rgb) / 1);
+  --device-windows: #4b6ef0;
+  --device-macos: #a3b6f7;
+  --device-ios: #2f4bb8;
+  --device-fill: rgba(0, 0, 0, 0.05);
 
   --bar-neutral: rgba(0, 0, 0, 0.18);
 

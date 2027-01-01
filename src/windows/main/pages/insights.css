@@ -46,3 +46,39 @@
   border: 1px solid var(--border-control);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
+
+/* Devices card. */
+.device-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 92px 92px 92px 104px;
+  column-gap: 14px;
+  align-items: center;
+}
+@media (max-width: 1040px) {
+  .device-row {
+    grid-template-columns: 34px minmax(0, 1fr) 66px 66px 62px 70px;
+    column-gap: 10px;
+  }
+}
+.device-line {
+  border-top: 1px solid var(--border-hairline);
+}
+.device-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--device-fill);
+}
+.device-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--device-fill);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}

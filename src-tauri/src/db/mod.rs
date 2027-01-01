@@ -13,12 +13,14 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 
 pub mod sync_store;
+use sync_store::RDevice;
 
 const SCHEMA_V1: &str = include_str!("schema/001_initial.sql");
 const SCHEMA_V2: &str = include_str!("schema/002_filler_counts.sql");
 const SCHEMA_V3: &str = include_str!("schema/003_milestones_and_filler_events.sql");
 const SCHEMA_V4: &str = include_str!("schema/004_dictionary_suggestions.sql");
 const SCHEMA_V5: &str = include_str!("schema/005_sync.sql");
+const SCHEMA_V6: &str = include_str!("schema/006_devices.sql");
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Transcription {
@@ -113,6 +115,12 @@ impl Db {
             tx.execute("INSERT INTO schema_version (version) VALUES (5)", [])
                 .map_err(|e| format!("record schema v5: {e}"))?;
             tx.commit().map_err(|e| format!("commit schema v5: {e}"))?;
+        }
+        if current_version < 6 {
+            conn.execute_batch(SCHEMA_V6)
+                .map_err(|e| format!("apply schema v6: {e}"))?;
+            conn.execute("INSERT INTO schema_version (version) VALUES (6)", [])
+                .map_err(|e| format!("record schema v6: {e}"))?;
         }
 
         Ok(())
@@ -233,7 +241,21 @@ impl Db {
             return Ok(0);
         }
         let cutoff_ms = unix_ms_now() - days * 86_400_000;
+        let own_device = self.device_id()?;
+        let signed_in = self.sync_get("profile").is_some();
         let conn = self.conn.lock();
+        if signed_in {
+            // The account keeps these numbers, so every device goes on counting
+            // them. Keep them here too, without the text, or totals would differ.
+            conn.execute(
+                "INSERT OR REPLACE INTO remote_transcriptions
+                     (sync_id, device_id, created_at, word_count, duration_ms, target_app, text)
+                 SELECT sync_id, ?2, created_at, word_count, duration_ms, target_app, NULL
+                 FROM transcriptions WHERE created_at < ?1 AND sync_id IS NOT NULL",
+                params![cutoff_ms, own_device],
+            )
+            .map_err(|e| format!("keep purged numbers: {e}"))?;
+        }
         let n = conn
             .execute(
                 "DELETE FROM transcriptions WHERE created_at < ?1",
@@ -244,7 +266,17 @@ impl Db {
     }
 
     pub fn clear_all_transcriptions(&self) -> Result<usize, String> {
+        let own_device = self.device_id()?;
         let conn = self.conn.lock();
+        // This device's older numbers, kept by `purge_older_than`, go too.
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
+             SELECT 'transcription', sync_id, ?2 FROM remote_transcriptions WHERE device_id = ?1",
+            params![own_device, unix_ms_now()],
+        )
+        .map_err(|e| format!("tombstone purged: {e}"))?;
+        conn.execute("DELETE FROM remote_transcriptions WHERE device_id = ?1", params![own_device])
+            .map_err(|e| format!("clear purged: {e}"))?;
         conn.execute(
             "INSERT OR REPLACE INTO sync_tombstones (kind, sync_id, deleted_at)
              SELECT 'transcription', sync_id, ?2 FROM transcriptions WHERE ?1 = ?1 AND sync_id IS NOT NULL",
@@ -657,6 +689,46 @@ impl Db {
         })
     }
 
+    /// The same dictations as `usage_totals`, split by device, most words first.
+    /// A device shows up once it has dictated. `me` is this computer: its rows
+    /// are in `transcriptions`, every other device's in `remote_transcriptions`.
+    pub fn usage_by_device(&self, me: &RDevice) -> Result<Vec<DeviceUsage>, String> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT u.device_id, d.name, d.platform, COUNT(*), SUM(u.word_count) AS words,
+                        SUM(u.duration_ms), MAX(u.created_at)
+                 FROM (
+                     SELECT ?1 AS device_id, word_count, duration_ms, created_at FROM transcriptions
+                     UNION ALL
+                     SELECT device_id, word_count, duration_ms, created_at FROM remote_transcriptions
+                 ) u
+                 LEFT JOIN devices d ON d.id = u.device_id
+                 GROUP BY u.device_id
+                 ORDER BY words DESC, u.device_id",
+            )
+            .map_err(|e| format!("prepare devices: {e}"))?;
+        let rows = stmt
+            .query_map(params![me.id], |row| {
+                let id: String = row.get(0)?;
+                let is_this = id == me.id;
+                let own = |s: &String| is_this.then(|| s.clone());
+                Ok(DeviceUsage {
+                    name: own(&me.name).or(row.get(1)?),
+                    platform: own(&me.platform).or(row.get(2)?),
+                    id,
+                    is_this,
+                    dictations: row.get(3)?,
+                    words: row.get(4)?,
+                    duration_ms: row.get(5)?,
+                    last_used_ms: row.get(6)?,
+                })
+            })
+            .map_err(|e| format!("query devices: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("collect devices: {e}"))
+    }
+
     /// Top `limit` non-stopword tokens across all transcription text.
     pub fn top_words(&self, limit: i64) -> Result<Vec<WordCount>, String> {
         let conn = self.conn.lock();
@@ -981,6 +1053,20 @@ pub struct UsageTotals {
     pub total_speech_ms: i64,
     pub current_streak: i64,
     pub longest_streak: i64,
+}
+
+/// One device's part of `UsageTotals`. Field names match `murmr.usage_overview()`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeviceUsage {
+    pub id: String,
+    /// None when the account has no name for this device.
+    pub name: Option<String>,
+    pub platform: Option<String>,
+    pub is_this: bool,
+    pub dictations: i64,
+    pub words: i64,
+    pub duration_ms: i64,
+    pub last_used_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
